@@ -1,0 +1,16 @@
+node_modules/
+dist/
+out/
+*.vsix
+*.tgz
+*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+coverage/
+.DS_Store
+Thumbs.db
+
+# Local screenshots and manual references
+现状.png
+guiconfig.png
