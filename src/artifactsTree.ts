@@ -1,15 +1,16 @@
 import * as vscode from "vscode";
 import { ImdeRunner } from "./imdeRunner";
+import { t } from "./i18n";
 
 export class ArtifactTreeItem extends vscode.TreeItem {
   constructor(label: string, public readonly artifactPath: string, exists: boolean, size: string) {
     super(label);
-    this.description = exists ? size : "not built";
+    this.description = exists ? size : t("common.artifactNotBuilt");
     this.iconPath = new vscode.ThemeIcon(exists ? "file" : "circle-slash");
     this.tooltip = artifactPath;
     if (exists) {
-      this.command = { command: "vscode.open", title: "Open", arguments: [vscode.Uri.file(artifactPath)] };
-      this.contextValue = label.endsWith(".map") ? "imdeMapArtifact" : "imdeArtifact";
+      this.command = { command: "vscode.open", title: t("common.open"), arguments: [vscode.Uri.file(artifactPath)] };
+      this.contextValue = label.toLowerCase().endsWith(".map") ? "imdeMapArtifact" : "imdeArtifact";
     }
   }
 }
@@ -42,7 +43,7 @@ export class ArtifactsTreeProvider implements vscode.TreeDataProvider<vscode.Tre
   getChildren(): vscode.TreeItem[] {
     if (!this.loaded && !this.loading) this.refresh();
     if (this.loading) {
-      const item = new vscode.TreeItem("Reading artifacts...");
+      const item = new vscode.TreeItem(t("common.loadingArtifacts"));
       item.iconPath = new vscode.ThemeIcon("loading~spin");
       return [item];
     }
@@ -52,11 +53,11 @@ export class ArtifactsTreeProvider implements vscode.TreeDataProvider<vscode.Tre
   private async _fetch(): Promise<vscode.TreeItem[]> {
     const data = await this.runner.captureJson("artifacts");
     if (!data?.artifacts) {
-      const ti = new vscode.TreeItem("No artifacts available");
+      const ti = new vscode.TreeItem(t("common.noArtifacts"));
       ti.iconPath = new vscode.ThemeIcon("warning");
-      ti.description = "build first";
+      ti.description = t("common.buildFirst");
       ti.tooltip = "Run IMDE Build to generate artifacts.";
-      ti.command = { command: "imde.build", title: "Build" };
+      ti.command = { command: "imde.build", title: t("common.build") };
       return [ti];
     }
 
@@ -67,10 +68,10 @@ export class ArtifactsTreeProvider implements vscode.TreeDataProvider<vscode.Tre
     });
     const builtCount = items.filter((item) => item.contextValue === "imdeArtifact" || item.contextValue === "imdeMapArtifact").length;
     if (items.length > 0 && builtCount === 0) {
-      const build = new vscode.TreeItem("Artifacts are not built yet", vscode.TreeItemCollapsibleState.None);
+      const build = new vscode.TreeItem(t("common.artifactsNotBuilt"), vscode.TreeItemCollapsibleState.None);
       build.iconPath = new vscode.ThemeIcon("play");
-      build.description = "run build";
-      build.command = { command: "imde.build", title: "Build" };
+      build.description = t("common.runBuild");
+      build.command = { command: "imde.build", title: t("common.build") };
       return [build, ...items];
     }
     return items;

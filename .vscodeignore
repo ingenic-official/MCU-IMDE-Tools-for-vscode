@@ -17,3 +17,7 @@ dist/**/*.map
 guiconfig.png
 package-lock.json
 webpack.config.js
+scripts/**
+imde-repo-troubleshooting.md
+imde-repo.ps1
+media/logo-intro/**

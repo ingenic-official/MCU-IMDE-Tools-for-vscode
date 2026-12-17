@@ -15,6 +15,7 @@
 import { Menu, menuType } from "./Menu";
 import { ConditionEvaluator, ConfigContext } from "./ConditionEvaluator";
 import { Logger } from "../logger/logger";
+import { t } from "../i18n";
 import {
   normalizeTristateValue,
   clampTristateValue as clampTristate,
@@ -1936,9 +1937,9 @@ export class VisibilityManager {
 
                     // Provide detailed readonly reason
                     if (activeSelectors.length === 1) {
-                        menu.readonlyReason = `此选项被 ${activeSelectors[0]} 自动选择`;
+                        menu.readonlyReason = t("common.readonlySelectedBy", activeSelectors[0]);
                     } else {
-                        menu.readonlyReason = `此选项被以下配置自动选择: ${activeSelectors.join(', ')}`;
+                        menu.readonlyReason = t("common.readonlySelectedByList", activeSelectors.join(', '));
                     }
 
                     Logger.debugVisibility(`[READONLY_PROCESSOR] ✓ ${menu.name} is now READONLY due to active selectors: ${activeSelectors.join(', ')}`);

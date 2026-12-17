@@ -566,7 +566,7 @@ function formatDisplayValue(value: unknown): string {
             {{ expandIcon }}
           </button>
           <span class="property-name">{{ propertyLabel }}</span>
-          <span v-if="isReadonly" class="readonly-tag" :title="readonlyReason">{{ t('row.readonlyTag') }}</span>
+          <span v-if="isReadonly" class="readonly-tag" :title="readonlyReason">{{ t('common.lock') }}</span>
           <button v-if="hasHelp" class="help-icon" type="button" @click.stop="toggleHelp">?</button>
         </div>
       </div>
@@ -682,32 +682,32 @@ function formatDisplayValue(value: unknown): string {
     </template>
   </div>
   <div v-if="helpVisible && hasHelp" class="help-row" :style="helpIndentStyle">
-    <p><strong>Name:</strong> {{ props.row.item.name }}</p>
-    <p v-if="props.row.item.prompt"><strong>Prompt:</strong> {{ props.row.item.prompt }}</p>
-    <p><strong>Type:</strong> {{ props.row.item.type }}</p>
-    <p v-if="hasRange"><strong>Range:</strong> {{ rangeText }}</p>
-    <p v-if="props.row.item.directDepExpr"><strong>Direct depends on:</strong> {{ props.row.item.directDepExpr }}</p>
-    <p v-if="props.row.item.directDepValue"><strong>Direct dependency state:</strong> {{ props.row.item.directDepValue }}</p>
-    <p v-if="props.row.item.effectiveDepExpr"><strong>Effective visibility:</strong> {{ props.row.item.effectiveDepExpr }}</p>
-    <p v-if="props.row.item.effectiveDepValue"><strong>Effective state:</strong> {{ props.row.item.effectiveDepValue }}</p>
-    <p v-if="props.row.item.menuPath"><strong>Menu path:</strong> {{ props.row.item.menuPath }}</p>
+    <p><strong>{{ t('common.name') }}:</strong> {{ props.row.item.name }}</p>
+    <p v-if="props.row.item.prompt"><strong>{{ t('common.prompt') }}:</strong> {{ props.row.item.prompt }}</p>
+    <p><strong>{{ t('common.type') }}:</strong> {{ props.row.item.type }}</p>
+    <p v-if="hasRange"><strong>{{ t('common.range') }}:</strong> {{ rangeText }}</p>
+    <p v-if="props.row.item.directDepExpr"><strong>{{ t('common.directDependsOn') }}:</strong> {{ props.row.item.directDepExpr }}</p>
+    <p v-if="props.row.item.directDepValue"><strong>{{ t('common.directDependencyState') }}:</strong> {{ props.row.item.directDepValue }}</p>
+    <p v-if="props.row.item.effectiveDepExpr"><strong>{{ t('common.effectiveVisibility') }}:</strong> {{ props.row.item.effectiveDepExpr }}</p>
+    <p v-if="props.row.item.effectiveDepValue"><strong>{{ t('common.effectiveState') }}:</strong> {{ props.row.item.effectiveDepValue }}</p>
+    <p v-if="props.row.item.menuPath"><strong>{{ t('common.menuPath') }}:</strong> {{ props.row.item.menuPath }}</p>
     <p v-if="props.row.item.sourceFile && props.row.item.linenr">
-      <strong>Location:</strong> {{ props.row.item.sourceFile }}:{{ props.row.item.linenr }}
+      <strong>{{ t('common.location') }}:</strong> {{ props.row.item.sourceFile }}:{{ props.row.item.linenr }}
     </p>
     <div v-if="defaultRows.length" class="help-section">
-      <strong>Defaults:</strong>
+      <strong>{{ t('common.defaults') }}:</strong>
       <ul>
         <li v-for="(entry, index) in defaultRows" :key="index">
-          {{ entry.value }}<span v-if="entry.condition"> if {{ entry.condition }}</span>
+          {{ entry.value }}<span v-if="entry.condition"> {{ t('common.if') }} {{ entry.condition }}</span>
         </li>
       </ul>
     </div>
-    <p v-if="props.row.item.selectInfo"><strong>Selects:</strong> {{ props.row.item.selectInfo }}</p>
-    <p v-if="props.row.item.selectedByInfo"><strong>Selected by:</strong> {{ props.row.item.selectedByInfo }}</p>
-    <p v-if="props.row.item.implyInfo"><strong>Implies:</strong> {{ props.row.item.implyInfo }}</p>
+    <p v-if="props.row.item.selectInfo"><strong>{{ t('common.selects') }}:</strong> {{ props.row.item.selectInfo }}</p>
+    <p v-if="props.row.item.selectedByInfo"><strong>{{ t('common.selectedBy') }}:</strong> {{ props.row.item.selectedByInfo }}</p>
+    <p v-if="props.row.item.implyInfo"><strong>{{ t('common.implies') }}:</strong> {{ props.row.item.implyInfo }}</p>
     <div v-if="props.row.item.help" class="help-content" v-html="props.row.item.help"></div>
     <div v-if="props.row.item.sourceFiles && props.row.item.sourceFiles.length">
-      <strong>Includes:</strong>
+      <strong>{{ t('common.includes') }}:</strong>
       <ul>
         <li v-for="(file, index) in props.row.item.sourceFiles" :key="index">{{ file }}</li>
       </ul>

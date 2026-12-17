@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import * as fs from "fs";
-import { glob } from "glob";
+import fastGlob from "fast-glob";
 import { Logger } from "../logger/logger";
 
 /**
@@ -71,7 +71,7 @@ export class ConcurrentFileProcessor {
      */
     public async processGlobPattern(globPattern: string): Promise<Map<string, string>> {
         try {
-            const matchedFiles = (await glob(globPattern, { nodir: true })).sort();
+            const matchedFiles = (await fastGlob(globPattern.replace(/\\/g, "/"), { onlyFiles: true })).sort();
             if (matchedFiles.length === 0) {
                 Logger.warn(`[CONCURRENT_PROCESSOR] Glob 模式未匹配到任何文件: ${globPattern}`);
                 return new Map();

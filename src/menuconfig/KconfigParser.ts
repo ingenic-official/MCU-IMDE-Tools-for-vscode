@@ -14,7 +14,7 @@
 
 import * as fs from "fs";
 import * as path from "path";
-import { glob, hasMagic } from "glob";
+import fastGlob from "fast-glob";
 import { Menu, menuType } from "./Menu";
 import { MenuNode } from "./MenuNode";
 import { ExpressionParser } from "./ExpressionParser";
@@ -1497,9 +1497,10 @@ export class KconfigParser {
         const resolvedPattern = path.join(baseDir, sourcePath);
         
         // 判断是否包含通配符
-        if (hasMagic(sourcePath)) {
+        if (fastGlob.isDynamicPattern(sourcePath)) {
             try {
-                const files = this.deduplicateSourceFiles((await glob(resolvedPattern, { nodir: true }))
+                const pattern = resolvedPattern.replace(/\\/g, "/");
+                const files = this.deduplicateSourceFiles((await fastGlob(pattern, { onlyFiles: true }))
                     .map(file => path.normalize(file))
                     .sort((a, b) => a.localeCompare(b)));
                 

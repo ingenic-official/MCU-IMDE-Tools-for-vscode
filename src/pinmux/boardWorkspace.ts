@@ -10,6 +10,7 @@ import {
   mergeChipKconfig,
   normalizeBoardKconfig,
 } from "./boardFiles";
+import { t } from "../i18n";
 
 export interface PinmuxFileWriteResult {
   changed: boolean;
@@ -83,8 +84,8 @@ async function restoreText(filePath: string, source: string | undefined): Promis
 }
 
 export function validateBoardId(boardId: string): string | undefined {
-  if (!/^[a-z0-9][a-z0-9_]*$/.test(boardId)) return "Use lowercase letters, digits, and underscores; start with a letter or digit.";
-  if (boardId === "common") return "The board id 'common' is reserved.";
+  if (!/^[a-z0-9][a-z0-9_]*$/.test(boardId)) return t("common.invalidBoardId");
+  if (boardId === "common") return t("common.reservedBoardId");
   return undefined;
 }
 

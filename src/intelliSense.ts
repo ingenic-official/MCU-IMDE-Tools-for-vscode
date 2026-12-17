@@ -1,5 +1,6 @@
 import * as path from "path";
 import * as fs from "fs";
+import { t } from "./i18n";
 
 interface CompileCommand {
   directory: string;
@@ -305,6 +306,8 @@ export function syncIntelliSense(projectDir: string): string | null {
   if (!result.changed) {
     return null;
   }
-  const action = result.created ? "Created" : "Updated";
-  return `${action} IntelliSense: ${summary.defines} defines, ${summary.includePath.length} include paths (${summary.fileCount} source files)`;
+  const includeCount = summary.includePath.length;
+  return result.created
+    ? t("common.intelliSenseCreated", summary.defines.length, includeCount, summary.fileCount)
+    : t("common.intelliSenseUpdated", summary.defines.length, includeCount, summary.fileCount);
 }

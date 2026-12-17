@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import { MapParseResult, ModuleNode } from "./parser";
 import { getMapViewCss } from "./style";
+import { getWebviewI18nPayload, t } from "../i18n";
 
 interface PanelData {
   sections: { name: string; size: number; addressRange: string }[];
@@ -20,7 +21,7 @@ export class MapViewPanel {
     const column = vscode.window.activeTextEditor
       ? vscode.window.activeTextEditor.viewColumn
       : undefined;
-    const title = mapPath.split(/[\\/]/).pop() || "Map View";
+    const title = mapPath.split(/[\\/]/).pop() || t("common.mapView");
     if (MapViewPanel.currentPanel && !MapViewPanel.currentPanel._disposed) {
       MapViewPanel.currentPanel.panel.reveal(column);
       MapViewPanel.currentPanel.update(mapPath, data, projDir);
@@ -62,6 +63,8 @@ export class MapViewPanel {
   private getHtml(mapPath: string, data: MapParseResult, projDir?: string): string {
     const panelData = this.toPanelData(data, projDir || "");
     const json = JSON.stringify(panelData).replace(/</g, "\\x3c");
+    const i18n = getWebviewI18nPayload();
+    const i18nJson = JSON.stringify(i18n).replace(/</g, "\\x3c");
     const d = vscode.window.activeColorTheme.kind === vscode.ColorThemeKind.Dark;
     const bg = d ? "#1e1e1e" : "#ffffff";
     const fg = d ? "#cccccc" : "#333333";
@@ -71,27 +74,27 @@ export class MapViewPanel {
     const muted = d ? "#808080" : "#888888";
 
     return `<!DOCTYPE html>
-<html lang="en">
+<html lang="${i18n.locale}">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
-<title>Map View</title>
+<title>${t("common.mapView")}</title>
 <style>${getMapViewCss({ bg, fg, border, accent, cardBg, muted }, !!d)}</style>
 </head>
 <body>
 <div class="header">
-  <h1>Memory Map</h1>
+<h1>${t("common.mapHeading")}</h1>
   <div class="path">${this.escapeHtml(mapPath)}</div>
   <div class="summary" id="summary"></div>
 </div>
 <div class="controls">
   <div class="breadcrumb" id="breadcrumb"></div>
-  <button class="btn secondary" id="topBtn" disabled title="Back to top level">↻</button>
-  <button class="btn secondary" id="backBtn" disabled>Back</button>
-  <input class="search-box" id="searchBox" type="text" placeholder="Search modules...">
+  <button class="btn secondary" id="topBtn" disabled title="${t("common.backToTop")}">↻</button>
+  <button class="btn secondary" id="backBtn" disabled>${t("common.back")}</button>
+  <input class="search-box" id="searchBox" type="text" placeholder="${t("common.searchModules")}">
   <div class="view-toggle">
-    <button class="active" data-view="treemap">Treemap</button>
-    <button data-view="sections">Sections</button>
+    <button class="active" data-view="treemap">${t("common.treemap")}</button>
+    <button data-view="sections">${t("common.sections")}</button>
   </div>
 </div>
 <div class="treemap-wrap" id="treemap"></div>
@@ -99,12 +102,14 @@ export class MapViewPanel {
 <div class="legend" id="legend"></div>
 <div class="insights" id="insights"></div>
 <div class="tooltip" id="tooltip"></div>
-<div class="ctx-menu" id="ctxMenu" style="display:none"><div class="ctx-item" onclick="ctxCopyName()">📋 Copy Name</div><div class="ctx-item" onclick="ctxCopyPath()">📁 Copy Path</div><div class="ctx-item" onclick="ctxRevealSource()">📄 Reveal Source</div></div>
+<div class="ctx-menu" id="ctxMenu" style="display:none"><div class="ctx-item" onclick="ctxCopyName()">📋 ${t("common.copyName")}</div><div class="ctx-item" onclick="ctxCopyPath()">📁 ${t("common.copyPath")}</div><div class="ctx-item" onclick="ctxRevealSource()">📄 ${t("common.revealSource")}</div></div>
 <div class="error-msg" id="errmsg"></div>
 
 <script>
 (function() {
   // --- Data ---
+  var I18N = ${i18nJson};
+  function T(key){var text=(I18N.translations&&I18N.translations[key])||key;for(var i=1;i<arguments.length;i++){text=text.split('{'+ (i-1) +'}').join(String(arguments[i]));}return text;}
   var DATA = ${json};
   var PAL = ["#5B9DA5","#E88462","#7BA64E","#C978A5","#D4A74A","#6B97CE","#8EAF6B","#CC768A","#5EA391","#C58A4E","#7990C4","#AA7A5E","#63A87C","#B87594","#8E8CC4","#D49253","#5F9DBF","#9E7DBF","#BFA560","#698DA8"];
 
@@ -133,10 +138,10 @@ export class MapViewPanel {
     var m = DATA.ramUsed || 0;
     var t = r + m;
     var html = "";
-    html += '<div class="summary-card"><div class="label">Total</div><div class="value">' + fmt(t) + '</div></div>';
-    html += '<div class="summary-card"><div class="label">ROM (Flash)</div><div class="value">' + fmt(r) + '</div></div>';
-    html += '<div class="summary-card"><div class="label">RAM</div><div class="value">' + fmt(m) + '</div></div>';
-    html += '<div class="summary-card"><div class="label">Modules</div><div class="value">' + (DATA.objectCount || 0) + '</div></div>';
+    html += '<div class="summary-card"><div class="label">' + T('Total') + '</div><div class="value">' + fmt(t) + '</div></div>';
+    html += '<div class="summary-card"><div class="label">' + T('ROM (Flash)') + '</div><div class="value">' + fmt(r) + '</div></div>';
+    html += '<div class="summary-card"><div class="label">' + T('RAM') + '</div><div class="value">' + fmt(m) + '</div></div>';
+    html += '<div class="summary-card"><div class="label">' + T('Modules') + '</div><div class="value">' + (DATA.objectCount || 0) + '</div></div>';
     document.getElementById("summary").innerHTML = html;
   }
 
@@ -145,7 +150,7 @@ export class MapViewPanel {
     var el = document.getElementById("breadcrumb");
     var parts = [];
     for (var i = 0; i < viewStack.length; i++) {
-      var label = viewStack[i].name === "root" ? "All Modules" : viewStack[i].name;
+      var label = viewStack[i].name === "root" ? T("All Modules") : viewStack[i].name;
       parts.push('<span onclick="window._navTo(' + i + ')">' + esc(label) + '</span>');
     }
     el.innerHTML = parts.join('<span class="sep">/</span>');
@@ -294,7 +299,7 @@ export class MapViewPanel {
 
     if (!nodes.length || total <= 0) {
       wrap.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:' + "${muted}" + ';font-size:14px;">' +
-        (searchQuery ? "No matching modules" : "No data") + '</div>';
+        (searchQuery ? T("No matching modules") : T("No data")) + '</div>';
       document.getElementById("legend").innerHTML = "";
       document.getElementById("insights").innerHTML = "";
       return;
@@ -404,13 +409,13 @@ export class MapViewPanel {
       ram += source[i].ramSize || 0;
     }
 
-    var html = '<div class="insight-card"><div class="insight-title">Current View</div>' +
-      '<div class="insight-row"><span class="insight-name">Visible total</span><span class="insight-size">' + fmt(total) + '</span><span class="insight-pct">' + source.length + ' nodes</span></div>' +
-      '<div class="insight-row"><span class="insight-name">ROM contribution</span><span class="insight-size">' + fmt(rom) + '</span><span class="insight-pct">' + pct(rom, total) + '</span></div>' +
-      '<div class="insight-row"><span class="insight-name">RAM contribution</span><span class="insight-size">' + fmt(ram) + '</span><span class="insight-pct">' + pct(ram, total) + '</span></div>' +
+    var html = '<div class="insight-card"><div class="insight-title">' + T("Current View") + '</div>' +
+      '<div class="insight-row"><span class="insight-name">' + T("Visible total") + '</span><span class="insight-size">' + fmt(total) + '</span><span class="insight-pct">' + T("{0} nodes", source.length) + '</span></div>' +
+      '<div class="insight-row"><span class="insight-name">' + T("ROM contribution") + '</span><span class="insight-size">' + fmt(rom) + '</span><span class="insight-pct">' + pct(rom, total) + '</span></div>' +
+      '<div class="insight-row"><span class="insight-name">' + T("RAM contribution") + '</span><span class="insight-size">' + fmt(ram) + '</span><span class="insight-pct">' + pct(ram, total) + '</span></div>' +
       '</div>';
 
-    html += '<div class="insight-card"><div class="insight-title">Top Modules</div>';
+    html += '<div class="insight-card"><div class="insight-title">' + T("Top Modules") + '</div>';
     for (var j = 0; j < top.length; j++) {
       var n = top[j];
       var p = total > 0 ? Math.max(0.5, ((n.size || 0) / total) * 100) : 0;
@@ -446,11 +451,11 @@ export class MapViewPanel {
   function showTooltip(e, node, color) {
     var rom = node.romSize || 0, ram = node.ramSize || 0;
     var html = '<div class="tt-title" style="color:' + color + '">' + esc(node.name) + '</div>' +
-      '<div class="tt-row"><span class="tt-key">Total</span><span class="tt-val">' + fmt(node.size || 0) + '</span></div>';
-    if (rom > 0) html += '<div class="tt-row"><span class="tt-key">ROM</span><span class="tt-val">' + fmt(rom) + '</span></div>';
-    if (ram > 0) html += '<div class="tt-row"><span class="tt-key">RAM</span><span class="tt-val">' + fmt(ram) + '</span></div>';
+      '<div class="tt-row"><span class="tt-key">' + T("Total") + '</span><span class="tt-val">' + fmt(node.size || 0) + '</span></div>';
+    if (rom > 0) html += '<div class="tt-row"><span class="tt-key">' + T("ROM") + '</span><span class="tt-val">' + fmt(rom) + '</span></div>';
+    if (ram > 0) html += '<div class="tt-row"><span class="tt-key">' + T("RAM") + '</span><span class="tt-val">' + fmt(ram) + '</span></div>';
     if (node.children && node.children.length) {
-      html += '<div class="tt-row"><span class="tt-key">Children</span><span class="tt-val">' + node.children.length + '</span></div>';
+      html += '<div class="tt-row"><span class="tt-key">' + T("Children") + '</span><span class="tt-val">' + node.children.length + '</span></div>';
     }
     if (node.sourceFiles && node.sourceFiles.length > 0) {
       html += '<div style="margin-top:6px;border-top:1px solid ' + (node.sourceFiles.length > 3 ? ';max-height:80px;overflow-y:auto"' : '"') + '>';
@@ -459,7 +464,7 @@ export class MapViewPanel {
         var full = (DATA.projDir ? DATA.projDir.replace(/\\\\/g, '/') + '/' : '') + sf;
         html += '<div class="tt-src" style="margin:2px 0"><a href="command:imde.openFile?' + encodeURIComponent(JSON.stringify([full, sf])) + '">📄 ' + esc(sf) + '</a></div>';
       }
-      if (node.sourceFiles.length > 5) html += '<div style="font-size:10px;color:${muted}">+ ' + (node.sourceFiles.length - 5) + ' more</div>';
+      if (node.sourceFiles.length > 5) html += '<div style="font-size:10px;color:${muted}">' + T("+ {0} more", node.sourceFiles.length - 5) + '</div>';
       html += '</div>';
     }
     tooltip.innerHTML = html;

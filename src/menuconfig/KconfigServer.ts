@@ -31,6 +31,7 @@ import { Logger } from "../logger/logger";
 import { VisibilityManager } from "./VisibilityManager";
 import { FileWatcher } from "./fileWatcher";
 import { KconfigWriter, SymbolAssignment } from "./KconfigWriter";
+import { t } from "../i18n";
 
 interface KconfigServerOptions {
     workspaceFolder: vscode.Uri;
@@ -193,10 +194,14 @@ export class KconfigServer extends EventEmitter {
             detail.effectiveDepExpr = menu.dependsOn;
         }
         if (detail.directDepExpr) {
-            detail.directDepValue = this.visibilityManager.getEvaluator().evaluate(detail.directDepExpr) ? "met" : "not met";
+            detail.directDepValue = this.visibilityManager.getEvaluator().evaluate(detail.directDepExpr)
+                ? t("common.dependencyMet")
+                : t("common.dependencyNotMet");
         }
         if (detail.effectiveDepExpr) {
-            detail.effectiveDepValue = this.visibilityManager.getEvaluator().evaluate(detail.effectiveDepExpr) ? "visible" : "hidden";
+            detail.effectiveDepValue = this.visibilityManager.getEvaluator().evaluate(detail.effectiveDepExpr)
+                ? t("common.dependencyVisible")
+                : t("common.dependencyHidden");
         }
         if (!detail.menuPath) {
             detail.menuPath = this.buildMenuPath(id);
@@ -257,7 +262,7 @@ export class KconfigServer extends EventEmitter {
             this.emit("configSaved");
         } catch (error) {
             Logger.error("Failed to save configuration", error as Error);
-            vscode.window.showErrorMessage(`Failed to save configuration: ${error}`);
+            vscode.window.showErrorMessage(t("common.failedSaveConfig", String(error)));
         }
     }
     
@@ -273,10 +278,10 @@ export class KconfigServer extends EventEmitter {
                 configHeader: undefined,
                 saveOld: false,
             });
-            vscode.window.showInformationMessage("Default configuration saved to " + defconfigPath);
+            vscode.window.showInformationMessage(t("common.defaultConfigSaved", defconfigPath));
         } catch (error) {
             Logger.error("Failed to save defconfig", error as Error);
-            vscode.window.showErrorMessage("Failed to save defconfig: " + error);
+            vscode.window.showErrorMessage(t("common.failedSaveDefconfig", String(error)));
         }
     }
 
@@ -506,9 +511,9 @@ export class KconfigServer extends EventEmitter {
         }
 
         if (segments.length === 0) {
-            return "(Top)";
+            return t("common.menuTop");
         }
-        return `(Top) -> ${segments.join(" -> ")}`;
+        return `${t("common.menuTop")} -> ${segments.join(" -> ")}`;
     }
 
     private describeList(values: string[] | undefined): string | undefined {

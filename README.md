@@ -29,19 +29,23 @@
 ---
 
 IMDE 将 SDK 中的 `tools/imde/imde.py` 命令行工具集成到 VS Code。它面向
-包含 `imde.json` 的 Ingenic MCU SDK 工程，把环境检查、配置、构建、Pinmux、
-Kconfig、产物浏览和 Memory Map 分析统一到一个工作区。
+包含 `imde.json` 的 Ingenic MCU SDK 工程，把环境检查、配置、编译固件、
+Pinmux、图形化配置、产物浏览和内存地图分析统一到一个工作区。
+
+扩展界面会跟随 VS Code 的语言自动切换，目前支持简体中文、繁体中文、英语、
+德语、西班牙语、法语、日语、韩语、瑞典语和土耳其语。
 
 ## 为什么使用 IMDE
 
 | 开发环节 | IMDE 提供的能力 |
 | --- | --- |
-| 环境准备 | `IMDE: Run Doctor` 检查 Python、CMake、Ninja 与工具链状态。 |
-| 构建配置 | 选择 defconfig，执行 Configure、Build、Clean 与 Full Clean。 |
-| 图形配置 | 通过 GUI Config 编辑 Kconfig，并保留 Kconfig 依赖与可见性规则。 |
-| 板级开发 | 发现芯片和 BSP，配置 Pinmux 并生成板级源文件。 |
-| 结果分析 | 浏览构建产物，在 Memory Map 中查看 ROM、RAM、模块和源文件关联。 |
+| 环境准备 | `IMDE: 运行环境检查` 检查 Python、CMake、Ninja 与工具链状态。 |
+| 构建配置 | 选择配置，执行配置构建、编译固件、清理与全量清理。 |
+| 图形配置 | 通过图形化配置编辑 Kconfig，并保留 Kconfig 依赖与可见性规则。 |
+| 板级开发 | 发现芯片和 BSP，配置引脚并生成板级源文件。 |
+| 结果分析 | 浏览构建产物，在内存地图中查看 ROM、RAM、模块和源文件关联。 |
 | 代码补全 | 从 `compile_commands.json` 更新 C/C++ IntelliSense 配置。 |
+| 多语言 | 扩展清单、命令、提示、视图和首次使用教学随 VS Code 语言切换。 |
 
 ## 快速开始
 
@@ -54,18 +58,23 @@ Kconfig、产物浏览和 Memory Map 分析统一到一个工作区。
 
 ### 2. 打开 SDK 工程
 
-在 VS Code 中打开包含 `imde.json` 的 SDK 工程目录，然后运行：
+在 VS Code 中打开包含 `imde.json` 的 SDK 工程目录。也可以打开 SDK 工程的上一级
+目录，IMDE 会按 `imde.json` 或 `tools/imde/imde.py` 等工程标识，在工作区目录、
+上级目录及最多 3 级子目录中自动查找工程，不依赖目录名 `proj`。如有需要，可通过
+`imde.projectDir` 手动指定工程目录。
+
+然后运行：
 
 ```text
-IMDE: Run Doctor
+IMDE: 运行环境检查
 ```
 
-Doctor 通过后，按以下顺序开始工作：
+环境检查通过后，按以下顺序开始工作：
 
 ```text
-IMDE: Select Defconfig
-IMDE: Configure
-IMDE: Build
+IMDE: 选择配置
+IMDE: 配置构建
+IMDE: 编译固件
 ```
 
 ## 工作流
@@ -73,11 +82,11 @@ IMDE: Build
 ```mermaid
 flowchart LR
     A["SDK 工程 imde.json"] --> B["IMDE VS Code 扩展"]
-    B --> C["环境检查 Doctor"]
-    B --> D["配置与构建 Defconfig / Configure / Build"]
-    B --> E["图形工具 GUI Config / Pinmux"]
+    B --> C["环境检查"]
+    B --> D["选择配置 / 配置构建 / 编译固件"]
+    B --> E["图形化配置 / 引脚配置"]
     D --> F["构建产物"]
-    F --> G["Artifacts / Memory Map"]
+    F --> G["构建产物 / 内存地图"]
     D --> H["compile_commands.json"]
     H --> I["IntelliSense"]
 ```
@@ -86,29 +95,39 @@ flowchart LR
 
 | 命令 | 用途 |
 | --- | --- |
-| `IMDE: Run Doctor` | 检查 SDK 工程与主机开发环境。 |
-| `IMDE: Select Defconfig` | 选择并写入工程 defconfig。 |
-| `IMDE: Configure` | 生成或更新构建目录。 |
-| `IMDE: Build` | 构建当前 SDK 工程。 |
-| `IMDE: GUI Config` | 打开 Kconfig 图形化配置界面。 |
-| `IMDE: Pinmux` | 打开芯片与 BSP 的 Pinmux 配置工具。 |
-| `IMDE: View Map` | 打开构建产物的交互式 Memory Map。 |
-| `IMDE: Setup IntelliSense` | 根据编译数据库生成 C/C++ IntelliSense 配置。 |
-| `IMDE: Open Getting Started` | 随时重新打开 IMDE 使用引导。 |
+| `IMDE: 运行环境检查` | 检查 SDK 工程与主机开发环境。 |
+| `IMDE: 选择配置` | 选择并写入工程配置。 |
+| `IMDE: 配置构建` | 生成或更新构建目录。 |
+| `IMDE: 编译固件` | 编译当前 SDK 工程。 |
+| `IMDE: 全量清理` | 清理构建产物和配置生成结果。 |
+| `IMDE: 图形化配置` | 打开 Kconfig 图形化配置界面。 |
+| `IMDE: 引脚配置` | 打开芯片与 BSP 的引脚配置工具。 |
+| `IMDE: 查看内存地图` | 打开构建产物的交互式内存地图。 |
+| `IMDE: 配置 IntelliSense` | 根据编译数据库生成 C/C++ IntelliSense 配置。 |
+| `IMDE: 打开快速入门` | 随时重新打开 IMDE 使用引导。 |
 
 <details>
 <summary><strong>常用设置</strong></summary>
 
 | 设置 | 默认值 | 说明 |
 | --- | --- | --- |
-| `imde.projectDir` | 空 | SDK 工程不是工作区根目录时，指定工程路径。 |
+| `imde.projectDir` | 空 | 手动指定 SDK 工程路径；留空时按工程标识自动发现。 |
 | `imde.terminalName` | `IMDE` | 集成终端显示的名称。 |
 | `imde.captureTimeoutMs` | `15000` | 视图使用的短时 JSON 命令超时，单位为毫秒。 |
 | `imde.commandTimeoutMs` | `0` | 非交互命令超时；`0` 表示不限制。 |
 | `imde.showOutputOnError` | `true` | 受管命令失败时显示 IMDE 终端。 |
 | `imde.guiConfig.autoHeaderPath` | 空 | GUI Config 生成 C 头文件的可选路径。 |
+| `imde.statusBar.items` | 见说明 | 控制底部状态栏按钮的显示、隐藏和顺序。可选值：`environment`、`configure`、`selectDefconfig`、`pinmux`、`guiConfig`、`build`、`clean`、`fullClean`、`viewMap`。 |
 
 </details>
+
+状态栏默认顺序为：`environment`、`selectDefconfig`、`pinmux`、`guiConfig`、
+`build`、`fullClean`、`viewMap`。修改配置后会立即刷新，无需重新加载 VS Code。
+
+界面中的 `doctor` 表示“环境检查”，`configure` 表示“配置构建”，`build` 表示
+“编译固件”，`full clean` 表示“全量清理”，`pinmux` 表示“引脚配置”，`map`
+表示“内存地图”。环境检查项使用“准备就绪 / 未就绪”表示状态。以上术语会按
+各语言保留对应的技术名词，而不是统一硬编码为英文。
 
 ## 开发
 
@@ -117,7 +136,7 @@ npm ci
 npm run verify
 ```
 
-`verify` 会依次执行严格类型检查、Webpack 构建、自动化测试和 VSIX 内容检查。
+`verify` 会依次执行严格类型检查、多语言包校验、Webpack 构建、自动化测试和 VSIX 内容检查。
 
 | 文档 | 内容 |
 | --- | --- |

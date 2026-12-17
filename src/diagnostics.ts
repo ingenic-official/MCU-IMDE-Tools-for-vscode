@@ -229,6 +229,10 @@ export class ImdeDiagnostics implements vscode.Disposable {
     this.collection.dispose();
   }
 
+  setWorkspaceRoot(workspaceRoot: string): void {
+    this.workspaceRoot = workspaceRoot;
+  }
+
   /** Clear all previous diagnostics. */
   clear(): void {
     this.collection.clear();
