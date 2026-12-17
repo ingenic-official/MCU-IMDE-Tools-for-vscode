@@ -26,6 +26,9 @@ import { IconChevronDown, IconChevronUp, IconEyeClosed, IconRefresh } from "@ico
 
 const store = useMenuconfigStore();
 const collapseTick = ref(0);
+const logoUri = typeof window !== "undefined"
+  ? ((window as typeof window & { __IMDE_LOGO_URI__?: string }).__IMDE_LOGO_URI__ || "")
+  : "";
 interface PerfMonitorExpose {
   animationLevel: { value: "high" | "medium" | "low" };
   currentFps: { value: number };
@@ -416,10 +419,7 @@ function retryLoading() {
         <div class="splash-glow"></div>
         <div class="splash-content">
           <div class="splash-logo-wrap">
-            <svg class="splash-logo" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
-              <path fill="currentColor" d="M 2 1 L 30 1 L 30 30 L 18 30 L 18 14 L 2 14 L 2 1 Z" />
-              <path fill="currentColor" d="M 2 18 L 14 18 L 14 30 L 2 30 L 2 18 Z" />
-            </svg>
+            <img v-if="logoUri" class="splash-logo" :src="logoUri" alt="Ingenic">
           </div>
           <div class="splash-brand">IMDE</div>
           <div class="splash-sub">GUI CONFIG</div>
@@ -448,10 +448,7 @@ function retryLoading() {
     <header class="modern-header">
       <div class="header-left">
         <div class="brand">
-          <svg class="brand-logo" width="28" height="28" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
-            <path fill="currentColor" d="M 2 1 L 30 1 L 30 30 L 18 30 L 18 14 L 2 14 L 2 1 Z" />
-            <path fill="currentColor" d="M 2 18 L 14 18 L 14 30 L 2 30 L 2 18 Z" />
-          </svg>
+          <img v-if="logoUri" class="brand-logo" :src="logoUri" alt="Ingenic">
           <div class="brand-text">
             <span class="brand-name">IMDE</span>
             <span class="brand-sub">GUI CONFIG</span>
@@ -646,7 +643,6 @@ function retryLoading() {
   --font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
   --font-size: 13px;
   --font-weight: 400;
-  --logo-color: #f0a0c8;
 }
 
 .modern-app.theme-light {
@@ -668,7 +664,6 @@ function retryLoading() {
   --font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
   --font-size: 13px;
   --font-weight: 400;
-  --logo-color: #000080;
 }
 
 .modern-header {
@@ -693,7 +688,9 @@ function retryLoading() {
 }
 
 .brand-logo {
-  color: var(--logo-color);
+  width: 36px;
+  height: 28px;
+  object-fit: contain;
   filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.15));
 }
 
@@ -989,7 +986,7 @@ function retryLoading() {
 .splash-logo {
   width: 100%;
   height: 100%;
-  color: var(--logo-color);
+  object-fit: contain;
   animation: splashLogoEntry 1.2s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
 }
 

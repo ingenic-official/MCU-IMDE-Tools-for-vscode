@@ -123,6 +123,7 @@ export class MenuconfigPanel {
         localResourceRoots: [
           vscode.Uri.joinPath(extensionUri, "dist"),
           vscode.Uri.joinPath(extensionUri, "dist", "views"),
+          vscode.Uri.joinPath(extensionUri, "media"),
           vscode.Uri.joinPath(extensionUri, "node_modules", "@vscode", "codicons", "dist"),
         ],
       }
@@ -131,9 +132,12 @@ export class MenuconfigPanel {
     const scriptPath = this.panel.webview.asWebviewUri(
       vscode.Uri.joinPath(extensionUri, "dist", "views", "webview-bundle.js")
     );
+    const logoPath = this.panel.webview.asWebviewUri(
+      vscode.Uri.joinPath(extensionUri, "media", "ingenic_logo.svg")
+    );
     const colorThemeKind = this.mapColorThemeKind(vscode.window.activeColorTheme.kind);
     const savedGuiTheme = this.extContext.workspaceState.get<string>("imde.guiThemeOverride", "");
-    this.panel.webview.html = this.createMenuconfigHtml(scriptPath, colorThemeKind, savedGuiTheme);
+    this.panel.webview.html = this.createMenuconfigHtml(scriptPath, logoPath, colorThemeKind, savedGuiTheme);
     this.trace("webview html assigned");
     this.registerColorThemeSync();
 
@@ -757,7 +761,7 @@ export class MenuconfigPanel {
     this.disposables.push(disposable);
   }
 
-  private createMenuconfigHtml(scriptPath: vscode.Uri, colorThemeKind: WebviewColorTheme, savedGuiTheme?: string) {
+  private createMenuconfigHtml(scriptPath: vscode.Uri, logoPath: vscode.Uri, colorThemeKind: WebviewColorTheme, savedGuiTheme?: string) {
     const nonce = this.getNonce();
     const sanitizedColorKind = colorThemeKind.replace(/"/g, "&quot;");
     const sanitizedSavedTheme = savedGuiTheme === "light" || savedGuiTheme === "dark" ? savedGuiTheme : "";
@@ -787,7 +791,7 @@ export class MenuconfigPanel {
             <body>
               <div id="menuconfig">${t("common.loading")}</div>
               <script nonce="${nonce}">window.__IMDE_I18N__ = ${this.escapeScriptJson(getWebviewI18nPayload())};</script>
-              <script nonce="${nonce}">window.__KCONFIG_VSCODE_COLOR_THEME__ = "${sanitizedColorKind}";window.__IMDE_GUI_THEME_OVERRIDE__ = "${sanitizedSavedTheme}";</script>
+              <script nonce="${nonce}">window.__KCONFIG_VSCODE_COLOR_THEME__ = "${sanitizedColorKind}";window.__IMDE_GUI_THEME_OVERRIDE__ = "${sanitizedSavedTheme}";window.__IMDE_LOGO_URI__ = ${this.escapeScriptJson(logoPath.toString())};</script>
               <script nonce="${nonce}" src="${scriptPath}"></script>
             </body>
         </html>`;
