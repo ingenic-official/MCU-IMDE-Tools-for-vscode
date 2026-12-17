@@ -1,12 +1,12 @@
-# 查看产物与代码分析
+# 查看构建产物与代码分析
 
 [查看构建产物](command:imde.artifacts)
 
-Artifacts 视图会列出 ELF、BIN、MAP、反汇编和 Dump 等构建结果。
+**构建产物**视图会列出 ELF、BIN、MAP、反汇编和 Dump 等构建结果。
 
-[打开 Memory Map](command:imde.viewMap)
+[打开内存地图](command:imde.viewMap)
 
-Memory Map 可以分析 ROM、RAM、输出段、模块占用，并从内存对象跳转到源码。
+内存地图可以分析 ROM、RAM、输出段和模块占用，并可从内存对象跳转到源码。
 
 [配置 IntelliSense](command:imde.setupIntelliSense)
 

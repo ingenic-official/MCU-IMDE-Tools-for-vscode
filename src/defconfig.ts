@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import { ImdeRunner } from "./imdeRunner";
+import { t } from "./i18n";
 
 const RECENT_DEFCONFIGS_KEY = "imde.recentDefconfigs";
 const MAX_RECENT = 5;
@@ -55,7 +56,7 @@ function showPickStep<T extends vscode.QuickPickItem>(
     const picker = vscode.window.createQuickPick<T | BackPickItem>();
     let settled = false;
     const backItem: BackPickItem = {
-      label: "← Back",
+      label: `← ${t("common.back")}`,
       alwaysShow: true,
       isBack: true,
     };
@@ -156,8 +157,8 @@ function makeConfigItems(
       legacyToken: record.token,
       description: `${isRecent ? "$(history) " : ""}${record.relativePath || ""}`.trim(),
       detail: [
-        record.microchip ? `Microchip: ${record.microchip}` : "",
-        record.board ? `Board: ${record.board}` : "",
+        record.microchip ? t("common.microchipLabel", record.microchip) : "",
+        record.board ? t("common.boardLabel", record.board) : "",
       ].filter(Boolean).join(" · ") || undefined,
     };
   });
@@ -196,7 +197,7 @@ function recordsAtGroup(records: DefconfigRecord[], source: string, prefix: stri
       label,
       records: grouped,
       segments: [...prefix, label],
-      description: `${grouped.length} configs`,
+      description: t("common.configurationCount", grouped.length),
       iconPath: new vscode.ThemeIcon("folder"),
     })).sort((left, right) => left.label.localeCompare(right.label)),
     leaves,
@@ -212,7 +213,7 @@ export async function selectDefconfig(
     defconfigs?: DefconfigRecord[];
   }>("list-defconfigs");
   if (!output?.defconfigs?.length) {
-    vscode.window.showWarningMessage("No defconfigs found");
+    vscode.window.showWarningMessage(t("common.noDefconfigsFound"));
     return;
   }
 
@@ -232,7 +233,7 @@ export async function selectDefconfig(
       source: identity.source,
       sourceKind: identity.sourceKind,
       records: [record],
-      description: "1 config",
+      description: t("common.configurationCount", 1),
       iconPath: new vscode.ThemeIcon(
         identity.sourceKind === "chip" ? "circuit-board" : identity.sourceKind === "test" ? "beaker" : "library",
       ),
@@ -259,7 +260,7 @@ export async function selectDefconfig(
   while (!picked) {
     if (!pickedSource) {
       const sourceResult = await showPickStep<SourceItem | DefconfigItem>(
-        sources, "Select config source...", false,
+        sources, t("common.selectConfigSource"), false,
         query => query ? searchableItems(output.defconfigs!) : sources,
       );
       if (sourceResult.action !== "pick") return;
@@ -284,12 +285,12 @@ export async function selectDefconfig(
           label: chip,
           chip,
           records: chipRecords,
-          description: `${chipRecords.length} configs`,
+          description: t("common.configurationCount", chipRecords.length),
           iconPath: new vscode.ThemeIcon("circuit-board"),
         }))
         .sort((left, right) => left.label.localeCompare(right.label));
       const chipResult = await showPickStep<ChipItem | DefconfigItem>(
-        chips, "Select test chip...", true,
+        chips, t("common.selectTestChip"), true,
         query => query ? searchableItems(records) : chips,
       );
       if (chipResult.action === "cancel") return;
@@ -323,7 +324,7 @@ export async function selectDefconfig(
       };
       const configResult = await showPickStep(
         choices,
-        `Select ${pickedSource.source} defconfig...`,
+        t("common.selectDefconfigForSource", pickedSource.source),
         true,
         query => query ? descendantItems(query) : choices,
       );
@@ -346,7 +347,7 @@ export async function selectDefconfig(
   }
 
   const result = await runner.runCommand("use-defconfig", picked.commandArgs, {
-    progressTitle: `Using ${picked.label}`, streamOutput: true,
+    progressTitle: t("common.usingDefconfig", picked.label), streamOutput: true,
   });
   if (result.code === 0 && !result.timedOut) {
     if (context) {
@@ -360,17 +361,17 @@ export async function selectDefconfig(
 
 export async function saveDefconfig(runner: ImdeRunner) {
   const name = await vscode.window.showInputBox({
-    prompt: "Defconfig name (without _defconfig suffix) — saved to config/",
-    placeHolder: "myboard -> config/myboard_defconfig",
+    prompt: t("common.defconfigNamePrompt"),
+    placeHolder: t("common.defconfigNamePlaceholder"),
     validateInput: (v) => {
-      if (!v.trim()) return "Name is required";
-      if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(v.trim())) return "Use letters, numbers, underscores, or dashes";
+      if (!v.trim()) return t("common.nameRequired");
+      if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(v.trim())) return t("common.invalidDefconfigName");
       return undefined;
     },
   });
   if (!name) return;
 
   await runner.runCommand("save-defconfig", [name.trim()], {
-    progressTitle: `Saving ${name.trim()}_defconfig`, streamOutput: true,
+    progressTitle: t("common.savingDefconfig", name.trim()), streamOutput: true,
   });
 }

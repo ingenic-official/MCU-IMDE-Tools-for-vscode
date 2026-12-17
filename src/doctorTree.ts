@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import { ImdeRunner } from "./imdeRunner";
+import { t } from "./i18n";
 
 export class DoctorTreeProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
   private _onDidChange = new vscode.EventEmitter<void>();
@@ -41,7 +42,7 @@ export class DoctorTreeProvider implements vscode.TreeDataProvider<vscode.TreeIt
     this._fetch().then(items => {
       this.cached = items;
     }).catch(() => {
-      this.cached = [this._action("Failed to run doctor", "imde.doctor", "open env")];
+      this.cached = [this._action(t("common.failedRunDoctor"), "imde.doctor", t("common.openEnv"))];
     }).finally(() => {
       this.loaded = true;
       this.loading = false;
@@ -54,7 +55,7 @@ export class DoctorTreeProvider implements vscode.TreeDataProvider<vscode.TreeIt
   getChildren(): vscode.TreeItem[] {
     if (!this.loaded && !this.loading) this._doRefresh();
     if (this.loading) {
-      const ti = new vscode.TreeItem("Refreshing environment...");
+      const ti = new vscode.TreeItem(t("common.refreshingEnvironment"));
       ti.iconPath = new vscode.ThemeIcon("loading~spin");
       return [ti];
     }
@@ -63,7 +64,7 @@ export class DoctorTreeProvider implements vscode.TreeDataProvider<vscode.TreeIt
 
   private async _fetch(): Promise<vscode.TreeItem[]> {
     const data = await this.runner.captureJson("doctor");
-    if (!data?.checks) return [this._action("Failed to run doctor", "imde.doctor", "open env")];
+    if (!data?.checks) return [this._action(t("common.failedRunDoctor"), "imde.doctor", t("common.openEnv"))];
 
     const c = data.checks;
     const items: vscode.TreeItem[] = [];
@@ -85,7 +86,7 @@ export class DoctorTreeProvider implements vscode.TreeDataProvider<vscode.TreeIt
   private _check(label: string, ok: boolean, detail?: string, tooltip?: string): vscode.TreeItem {
     const ti = new vscode.TreeItem(label);
     ti.iconPath = new vscode.ThemeIcon(ok ? "pass" : "error");
-    ti.description = detail || (ok ? "OK" : "FAIL");
+    ti.description = detail || (ok ? t("common.ok") : t("common.fail"));
     ti.tooltip = tooltip || label;
     return ti;
   }

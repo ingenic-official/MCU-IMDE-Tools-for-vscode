@@ -35,7 +35,7 @@ interface PerfMonitorExpose {
 const perfMonitorRef = ref<PerfMonitorExpose | null>(null);
 const animLevel = computed(() => perfMonitorRef.value?.animationLevel.value ?? "high");
 provide("animLevel", animLevel);
-const { textDictionary, colorThemeKind, initialLoadInProgress, initialLoadChunkTotal, initialLoadChunkReceived, initialLoadError } = storeToRefs(store);
+const { colorThemeKind, initialLoadInProgress, initialLoadChunkTotal, initialLoadChunkReceived, initialLoadError } = storeToRefs(store);
 
 function onKeyDown(event: KeyboardEvent) {
   if (event.ctrlKey || event.metaKey) {
@@ -162,7 +162,7 @@ const rootClass = computed(() => `${themeClass.value} anim-${animLevel.value}`);
 function deriveTitle(items: Menu[]): string {
   for (const item of items) {
     if (isMainMenu(item)) {
-      return item.title || item.name || "Kconfig Configuration";
+      return item.title || item.name || t("common.mainTitle");
     }
     if (item.children && item.children.length > 0) {
       const nested = deriveTitle(item.children);
@@ -171,7 +171,7 @@ function deriveTitle(items: Menu[]): string {
       }
     }
   }
-  return items[0]?.title || "Kconfig Configuration";
+  return items[0]?.title || t("common.mainTitle");
 }
 
 function fuzzyMatch(text: string, pattern: string): boolean {
@@ -391,9 +391,9 @@ const splashProgressPercent = computed(() => {
 
 const splashStatusText = computed(() => {
   if (initialLoadChunkTotal.value > 0) {
-    return `${t('splash.loadingProgress')} ${initialLoadChunkReceived.value} / ${initialLoadChunkTotal.value}`;
+    return `${t('common.loadingProgress')} ${initialLoadChunkReceived.value} / ${initialLoadChunkTotal.value}`;
   }
-  return t('splash.initializing');
+  return t('common.initializingConfiguration');
 });
 
 function handleCollapseUpdate(id: string, value: boolean) {
@@ -429,7 +429,7 @@ function retryLoading() {
               <span class="splash-error-text">{{ initialLoadError }}</span>
             </div>
             <button class="splash-retry-btn" type="button" @click="retryLoading">
-              {{ t('splash.retry') }}
+              {{ t('common.retry') }}
             </button>
           </template>
           <template v-else>
@@ -464,7 +464,7 @@ function retryLoading() {
             v-model="searchKeyword"
             type="text"
             class="search-input"
-            :placeholder="t('search.placeholder')"
+            :placeholder="t('common.searchConfiguration')"
           />
           <div class="toolbar-divider" />
           <div class="toolbar-group">
@@ -473,7 +473,7 @@ function retryLoading() {
               type="button"
               :disabled="!store.canUndo"
               @click="store.undo"
-              :title="t('toolbar.undo')"
+              :title="t('common.undoShortcut')"
             >
               &#x21B6;
             </button>
@@ -482,7 +482,7 @@ function retryLoading() {
               type="button"
               :disabled="!store.canRedo"
               @click="store.redo"
-              :title="t('toolbar.redo')"
+              :title="t('common.redoShortcut')"
             >
               &#x21B7;
             </button>
@@ -490,7 +490,7 @@ function retryLoading() {
               class="toolbar-button"
               type="button"
               @click="store.expandAllMenus"
-              :title="t('toolbar.expandAll')"
+              :title="t('common.expandAllMenus')"
             >
               <IconChevronDown />
             </button>
@@ -498,7 +498,7 @@ function retryLoading() {
               class="toolbar-button"
               type="button"
               @click="store.collapseAllMenus"
-              :title="t('toolbar.collapseAll')"
+              :title="t('common.collapseAllMenus')"
             >
               <IconChevronUp />
             </button>
@@ -506,7 +506,7 @@ function retryLoading() {
               class="toolbar-button theme-toggle-btn"
               type="button"
               @click="store.toggleGuiTheme"
-              :title="(store.guiThemeOverride || colorThemeKind) === 'light' ? t('theme.switchToDark') : t('theme.switchToLight')"
+              :title="(store.guiThemeOverride || colorThemeKind) === 'light' ? t('common.switchToDark') : t('common.switchToLight')"
             >
               {{ (store.guiThemeOverride || colorThemeKind) === 'light' ? '☀' : '☾' }}
             </button>
@@ -514,7 +514,7 @@ function retryLoading() {
               class="toolbar-button"
               type="button"
               @click="store.closeAllHelp"
-              :title="t('toolbar.closeAllHelp')"
+              :title="t('common.closeAllHelp')"
             >
               <IconEyeClosed />
             </button>
@@ -522,7 +522,7 @@ function retryLoading() {
               class="toolbar-button refresh-btn"
               type="button"
               @click="store.refreshConfig"
-              :title="t('toolbar.refresh')"
+              :title="t('common.refreshConfiguration')"
             >
               <IconRefresh />
             </button>
@@ -532,27 +532,27 @@ function retryLoading() {
       <div class="header-right">
         <button class="header-btn primary" type="button" @click="store.saveGuiConfig">
           <svg class="btn-svg" width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M2 2v12h12V4.83L11.17 2H2zm1 1h7.59L13 5.41V13H3V3zm2 8v2h6v-2H5zm0-3v2h6V8H5z" fill="currentColor"/></svg>
-          <span>{{ textDictionary.apply }}</span>
+          <span>{{ t('common.apply') }}</span>
         </button>
         <button class="header-btn" type="button" @click="store.saveGuiConfigAs">
           <span class="btn-icon">&#x1F4C1;</span>
-          <span>{{ textDictionary.save }}</span>
+          <span>{{ t('common.save') }}</span>
         </button>
         <button class="header-btn" type="button" @click="store.resetGuiConfig">
           <span class="btn-icon">&#x1F5D1;</span>
-          <span>{{ textDictionary.discard }}</span>
+          <span>{{ t('common.discard') }}</span>
         </button>
         <button class="header-btn" type="button" @click="store.setDefaultConfig">
           <span class="btn-icon">&#x27F2;</span>
-          <span>{{ textDictionary.reset }}</span>
+          <span>{{ t('common.reset') }}</span>
         </button>
       </div>
     </header>
 
     <div class="table-wrapper">
       <div class="table-header">
-        <div class="table-header-cell property-col">Property</div>
-        <div class="table-header-cell value-col">Value</div>
+        <div class="table-header-cell property-col">{{ t('common.property') }}</div>
+        <div class="table-header-cell value-col">{{ t('common.value') }}</div>
       </div>
       <div class="table-body" ref="tableBodyRef" @scroll="onTableScroll">
         <template v-if="shouldVirtualize">
@@ -587,8 +587,8 @@ function retryLoading() {
 
     <ConfirmDialog
       :visible="store.showDiscardConfirm"
-      :title="t('discard.confirmTitle')"
-      :message="t('discard.confirmMessage')"
+      :title="t('common.confirmDiscardTitle')"
+      :message="t('common.confirmDiscardMessage')"
       :confirm-text="t('common.confirm')"
       :cancel-text="t('common.cancel')"
       @confirm="store.confirmDiscard"
@@ -597,8 +597,8 @@ function retryLoading() {
 
     <ConfirmDialog
       :visible="store.showResetConfirm"
-      :title="t('reset.confirmTitle')"
-      :message="t('reset.confirmMessage')"
+      :title="t('common.confirmResetTitle')"
+      :message="t('common.confirmResetMessage')"
       :confirm-text="t('common.confirm')"
       :cancel-text="t('common.cancel')"
       @confirm="store.confirmReset"
