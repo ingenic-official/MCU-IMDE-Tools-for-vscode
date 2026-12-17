@@ -14,15 +14,16 @@
 
 import * as vscode from 'vscode';
 import { KconfigSessionCache } from './KconfigSessionCache';
+import { t } from '../i18n';
 
 export class FileWatcher {
     private static instance: FileWatcher | undefined;
     private fileWatchers: vscode.FileSystemWatcher[] = [];
-    private context: vscode.ExtensionContext;
+    private watcherSubscriptions: vscode.Disposable[] = [];
     private ignoreNextChangeTimestamp: number = 0;
+    private projectRoot: string | undefined;
 
-    constructor(context: vscode.ExtensionContext) {
-        this.context = context;
+    constructor(_context: vscode.ExtensionContext) {
         FileWatcher.instance = this;
     }
 
@@ -38,11 +39,14 @@ export class FileWatcher {
         this.ignoreNextChangeTimestamp = Date.now() + durationMs;
     }
 
-    public initialize() {
-        const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
-        if (!workspaceFolder) {
+    public initialize(projectRoot?: string) {
+        this.disposeWatchers();
+        this.projectRoot = projectRoot;
+        const root = projectRoot;
+        if (!root) {
             return;
         }
+        const workspaceFolder = vscode.Uri.file(root);
 
         const configPattern = new vscode.RelativePattern(workspaceFolder, '**/{sdkconfig,defconfig,.config,*_defconfig}');
         const kconfigPattern = new vscode.RelativePattern(workspaceFolder, '**/{Kconfig,Kconfig.*}');
@@ -75,8 +79,22 @@ export class FileWatcher {
             onChange(uri);
         });
 
+        let disposed = false;
+        const subscription: vscode.Disposable = {
+            dispose: () => {
+                if (disposed) return;
+                disposed = true;
+                watcher.dispose();
+            },
+        };
         this.fileWatchers.push(watcher);
-        this.context.subscriptions.push(watcher);
+        this.watcherSubscriptions.push(subscription);
+    }
+
+    private disposeWatchers(): void {
+        this.watcherSubscriptions.forEach(subscription => subscription.dispose());
+        this.watcherSubscriptions = [];
+        this.fileWatchers = [];
     }
 
     private getFileName(uri: vscode.Uri): string {
@@ -90,7 +108,7 @@ export class FileWatcher {
 
         const fileName = this.getFileName(uri);
         vscode.window.showInformationMessage(
-            `Configuration file ${fileName} has been modified externally.`
+            t('common.configFileChanged', fileName)
         );
     }
 
@@ -100,21 +118,20 @@ export class FileWatcher {
         }
 
         KconfigSessionCache.clearHotCache();
-        const workspaceFolder = vscode.workspace.getWorkspaceFolder(uri);
-        if (workspaceFolder) {
-            const cache = new KconfigSessionCache(workspaceFolder.uri.fsPath);
+        const cacheRoot = this.projectRoot || vscode.workspace.getWorkspaceFolder(uri)?.uri.fsPath;
+        if (cacheRoot) {
+            const cache = new KconfigSessionCache(cacheRoot);
             void cache.invalidate();
         }
 
         const fileName = this.getFileName(uri);
         vscode.window.showInformationMessage(
-            `Kconfig file ${fileName} has changed. Refresh GUI Config to reload the menu tree.`
+            t('common.kconfigFileChanged', fileName)
         );
     }
 
     public dispose() {
-        this.fileWatchers.forEach((watcher) => watcher.dispose());
-        this.fileWatchers = [];
+        this.disposeWatchers();
         if (FileWatcher.instance === this) {
             FileWatcher.instance = undefined;
         }

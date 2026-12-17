@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import * as path from "path";
 import * as fs from "fs";
+import fastGlob from "fast-glob";
 import { ImdeCommandResult, ImdeRunner } from "./imdeRunner";
 import { DoctorTreeProvider } from "./doctorTree";
 import { ArtifactsTreeProvider, ArtifactTreeItem } from "./artifactsTree";
@@ -11,6 +12,12 @@ import { ImdeDiagnostics } from "./diagnostics";
 import type { MapParseResult } from "./mapview/parser";
 import { selectDefconfig, saveDefconfig } from "./defconfig";
 import { syncIntelliSense } from "./intelliSense";
+import { t } from "./i18n";
+import {
+  DEFAULT_STATUS_BAR_ITEMS,
+  normalizeStatusBarItems,
+  StatusBarItemId,
+} from "./statusBarConfig";
 
 function extensionKconfig(projectDir: string): string | undefined {
   try {
@@ -81,34 +88,25 @@ export function activate(context: vscode.ExtensionContext) {
   const runner = new ImdeRunner();
   context.subscriptions.push(runner);
 
-  if (!runner.isValidImdeProject) {
-    Logger.info("IMDE: imde.json not found within 10 levels — extension idle.");
-    // Register only a minimal set of commands that show guidance
-    context.subscriptions.push(
-      vscode.commands.registerCommand("imde.doctor", () =>
-        vscode.window.showWarningMessage("IMDE: not an IMDE project. Open a workspace that contains imde.json.")
-      ),
-      vscode.commands.registerCommand("imde.build", () =>
-        vscode.window.showWarningMessage("IMDE: not an IMDE project. Open a workspace that contains imde.json.")
-      ),
-      vscode.commands.registerCommand("imde.guiConfig", () =>
-        vscode.window.showWarningMessage("IMDE: not an IMDE project. Open a workspace that contains imde.json.")
-      ),
-    );
-    return;
-  }
-
   ImdeRunner.warmupEnv();
 
+  const hasProject = () => runner.isValidImdeProject;
+  const requireProject = () => {
+    if (!hasProject()) {
+      vscode.window.showWarningMessage(t("common.notImdeProject"));
+      return false;
+    }
+    return true;
+  };
   const walkthroughPromptKey = "imde.walkthroughPrompted.v1";
-  if (!context.globalState.get<boolean>(walkthroughPromptKey)) {
+  if (hasProject() && !context.globalState.get<boolean>(walkthroughPromptKey)) {
     void context.globalState.update(walkthroughPromptKey, true);
     const walkthroughTimer = setTimeout(() => {
       void vscode.window.showInformationMessage(
-        "第一次使用 IMDE？使用向导会带你完成环境检查、配置和构建。",
-        "打开使用向导",
+        t("common.newToImde"),
+        t("common.openGettingStarted"),
       ).then(action => {
-        if (action === "打开使用向导") {
+        if (action === t("common.openGettingStarted")) {
           void openGettingStarted();
         }
       });
@@ -117,9 +115,23 @@ export function activate(context: vscode.ExtensionContext) {
   }
 
   // ---- Workspace folder change handling ----
+  let fileWatcher: FileWatcher | undefined;
+  let refreshProjectContext: (() => void) | undefined;
+  let refreshProjectConfig: (() => void) | undefined;
   context.subscriptions.push(
     vscode.workspace.onDidChangeWorkspaceFolders(() => {
       runner.resetProjectCheck();
+      refreshProjectContext?.();
+      refreshProjectConfig?.();
+    }),
+  );
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration(event => {
+      if (event.affectsConfiguration("imde.projectDir")) {
+        runner.resetProjectCheck();
+        refreshProjectContext?.();
+        refreshProjectConfig?.();
+      }
     }),
   );
 
@@ -132,7 +144,11 @@ export function activate(context: vscode.ExtensionContext) {
     return msg;
   };
   // Run once on activation if compile_commands.json already exists
-  const intelliSenseTimer = setTimeout(intelliSenseSync, 3000);
+  const intelliSenseTimer = setTimeout(() => {
+    if (hasProject()) {
+      intelliSenseSync();
+    }
+  }, 3000);
   context.subscriptions.push({ dispose: () => clearTimeout(intelliSenseTimer) });
 
   // ---- Diagnostics (Problems panel integration) ----
@@ -140,8 +156,8 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(diagnostics);
 
   // ---- File watcher for config changes ----
-  const fileWatcher = new FileWatcher(context);
-  fileWatcher.initialize();
+  fileWatcher = new FileWatcher(context);
+  fileWatcher.initialize(runner.getProjectDir());
 
   // ---- Tree views ----
   const doctorTree = new DoctorTreeProvider(runner);
@@ -157,6 +173,7 @@ export function activate(context: vscode.ExtensionContext) {
   let refreshMapStatus: (() => void) | undefined;
 
   const refreshAll = () => {
+    if (!requireProject()) return;
     runner.invalidateJsonCache();
     doctorTree.refresh(true);
     buildTree.refresh();
@@ -165,6 +182,7 @@ export function activate(context: vscode.ExtensionContext) {
   };
 
   const refreshProjectState = (options?: { doctor?: boolean; intelliSense?: boolean; map?: boolean }) => {
+    if (!hasProject()) return;
     runner.invalidateJsonCache();
     if (options?.doctor) {
       doctorTree.refresh(true);
@@ -185,6 +203,7 @@ export function activate(context: vscode.ExtensionContext) {
     title: string,
     after?: () => void,
   ) => {
+    if (!requireProject()) return;
     diagnostics.clear();
     const result = await vscode.window.withProgress(
       { location: vscode.ProgressLocation.Window, title, cancellable: false },
@@ -194,12 +213,12 @@ export function activate(context: vscode.ExtensionContext) {
       const count = diagnostics.report(result.stderr + "\n" + result.stdout);
       if (count > 0) {
         const action = await vscode.window.showErrorMessage(
-          `IMDE ${command} failed with ${count} issue${count > 1 ? "s" : ""}.`,
-          "Show Problems", "Show Terminal"
+          t("common.commandFailedWithIssues", command, count),
+          t("common.showProblems"), t("common.showTerminal")
         );
-        if (action === "Show Problems") {
+        if (action === t("common.showProblems")) {
           vscode.commands.executeCommand("workbench.actions.view.problems");
-        } else if (action === "Show Terminal") {
+        } else if (action === t("common.showTerminal")) {
           runner.showCommandTerminal();
         }
         return; // Don't call reportResult again
@@ -223,6 +242,7 @@ export function activate(context: vscode.ExtensionContext) {
       timeoutMs?: number;
     },
   ): Promise<boolean> => {
+    if (!requireProject()) return false;
     diagnostics.clear();
     runner.invalidateJsonCache();
     const result = await runner.runCommand(command, args, {
@@ -233,7 +253,7 @@ export function activate(context: vscode.ExtensionContext) {
     });
 
     if (result.cancelled) {
-      vscode.window.setStatusBarMessage(`$(circle-slash) IMDE ${command} cancelled`, 3000);
+      vscode.window.setStatusBarMessage(`$(circle-slash) ${t("common.commandCancelled", command)}`, 3000);
       refreshProjectState({
         doctor: options?.refreshDoctor,
         intelliSense: options?.syncIntelliSense,
@@ -245,25 +265,27 @@ export function activate(context: vscode.ExtensionContext) {
     if (result.code !== 0 || result.timedOut) {
       const issueCount = diagnostics.report(result.stderr + "\n" + result.stdout);
       const reason = result.timedOut
-        ? "timed out"
-        : `failed with exit code ${result.code ?? "unknown"}`;
-      vscode.window.setStatusBarMessage(`$(error) IMDE ${command} ${reason}`, 5000);
+        ? t("common.timedOut")
+        : (result.code === null
+          ? t("common.commandFailedUnknown")
+          : t("common.commandFailed", result.code));
+      vscode.window.setStatusBarMessage(`$(error) ${t("common.commandFailedStatus", command, reason)}`, 5000);
       if (vscode.workspace.getConfiguration("imde").get<boolean>("showOutputOnError") ?? true) {
         runner.showCommandTerminal();
       }
       const action = issueCount > 0
         ? await vscode.window.showErrorMessage(
-          `IMDE ${command} ${reason} with ${issueCount} issue${issueCount > 1 ? "s" : ""}.`,
-          "Show Problems",
-          "Show Terminal",
+          t("common.commandFailedWithIssuesAtRuntime", command, reason, issueCount),
+          t("common.showProblems"),
+          t("common.showTerminal"),
         )
         : await vscode.window.showErrorMessage(
-          `IMDE ${command} ${reason}.`,
-          "Show Terminal",
+          t("common.commandFailedAtRuntime", command, reason),
+          t("common.showTerminal"),
         );
-      if (action === "Show Problems") {
+      if (action === t("common.showProblems")) {
         vscode.commands.executeCommand("workbench.actions.view.problems");
-      } else if (action === "Show Terminal") {
+      } else if (action === t("common.showTerminal")) {
         runner.showCommandTerminal();
       }
       refreshProjectState({
@@ -288,33 +310,36 @@ export function activate(context: vscode.ExtensionContext) {
   // ---- Commands ----
   context.subscriptions.push(
     vscode.commands.registerCommand("imde.openEnv", () => {
+      if (!requireProject()) return;
       runner.openEnvOrRunDoctor(true);
       pollRefresh(() => doctorTree.refresh(true), 2000, 2);
     }),
     vscode.commands.registerCommand("imde.doctor", () => {
+      if (!requireProject()) return;
       runner.runTerminal("doctor", [], { show: true });
       pollRefresh(() => doctorTree.refresh(true), 2000, 2);
     }),
     vscode.commands.registerCommand("imde.build", () =>
-      runManagedAction("build", [], "IMDE Build", {
-        successMessage: "Build completed",
+      runManagedAction("build", [], t("common.imdeBuild"), {
+        successMessage: t("common.buildCompleted"),
         refreshMap: true,
         syncIntelliSense: true,
       })
     ),
     vscode.commands.registerCommand("imde.configure", () =>
-      runManagedAction("configure", [], "IMDE Configure", {
-        successMessage: "Configure completed",
+      runManagedAction("configure", [], t("common.imdeConfigure"), {
+        successMessage: t("common.configureCompleted"),
         syncIntelliSense: true,
         refreshMap: true,
       })
     ),
     vscode.commands.registerCommand("imde.menuconfig", async () => {
+      if (!requireProject()) return;
       const projDir = runner.getProjectDir();
       const cmakeCache = path.join(projDir, "build", "CMakeCache.txt");
       if (!fs.existsSync(cmakeCache)) {
-        const configured = await runManagedAction("configure", [], "IMDE Configure", {
-          successMessage: "Configure completed",
+        const configured = await runManagedAction("configure", [], t("common.imdeConfigure"), {
+          successMessage: t("common.configureCompleted"),
           syncIntelliSense: true,
           refreshMap: true,
         });
@@ -326,46 +351,48 @@ export function activate(context: vscode.ExtensionContext) {
       pollRefresh(() => { buildTree.refresh(); artifactsTree.refresh(); }, 3000, 3);
     }),
     vscode.commands.registerCommand("imde.fullCleanBuild", async () => {
-      const cleaned = await runManagedAction("fullclean", [], "IMDE Full Clean", {
-        successMessage: "Full clean completed",
+      const cleaned = await runManagedAction("fullclean", [], t("common.imdeFullClean"), {
+        successMessage: t("common.fullCleanCompleted"),
         refreshMap: true,
       });
       if (!cleaned) {
         return;
       }
-      await runManagedAction("build", [], "IMDE Build", {
-        successMessage: "Rebuild completed",
+      await runManagedAction("build", [], t("common.imdeBuild"), {
+        successMessage: t("common.rebuildCompleted"),
         syncIntelliSense: true,
         refreshMap: true,
       });
     }),
     vscode.commands.registerCommand("imde.clean", () =>
-      runManagedAction("clean", [], "IMDE Clean", {
-        successMessage: "Clean completed",
+      runManagedAction("clean", [], t("common.imdeClean"), {
+        successMessage: t("common.cleanCompleted"),
         refreshMap: true,
       })
     ),
     vscode.commands.registerCommand("imde.fullclean", () =>
-      runManagedAction("fullclean", [], "IMDE Full Clean", {
-        successMessage: "Full clean completed",
+      runManagedAction("fullclean", [], t("common.imdeFullClean"), {
+        successMessage: t("common.fullCleanCompleted"),
         refreshMap: true,
       })
     ),
     vscode.commands.registerCommand("imde.status", async () =>
-      runAction("status", [], "Reading IMDE status", buildTree.refresh.bind(buildTree))
+      requireProject() && runAction("status", [], t("common.readingStatus"), buildTree.refresh.bind(buildTree))
     ),
     vscode.commands.registerCommand("imde.artifacts", async () =>
-      runAction("artifacts", [], "Reading IMDE artifacts", artifactsTree.refresh.bind(artifactsTree))
+      requireProject() && runAction("artifacts", [], t("common.readingArtifacts"), artifactsTree.refresh.bind(artifactsTree))
     ),
     vscode.commands.registerCommand("imde.setupToolchain", async () =>
-      runAction("setup-toolchain", [], "Setting up IMDE toolchain", refreshAll)
+      requireProject() && runAction("setup-toolchain", [], t("common.settingUpToolchain"), refreshAll)
     ),
-    vscode.commands.registerCommand("imde.selectDefconfig", () =>
-      selectDefconfig(runner, context, () => {
+    vscode.commands.registerCommand("imde.selectDefconfig", () => {
+      if (!requireProject()) return;
+      return selectDefconfig(runner, context, () => {
         refreshProjectState({ intelliSense: true, map: true });
-      })
-    ),
+      });
+    }),
     vscode.commands.registerCommand("imde.saveDefconfig", async () => {
+      if (!requireProject()) return;
       await saveDefconfig(runner);
       refreshProjectState({ map: true });
     }),
@@ -373,7 +400,7 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand("imde.copyPath", async (itemOrPath: ArtifactTreeItem | string) => {
       const filePath = typeof itemOrPath === "string" ? itemOrPath : itemOrPath.artifactPath;
       await vscode.env.clipboard.writeText(filePath);
-      vscode.window.showInformationMessage("Path copied");
+      vscode.window.showInformationMessage(t("common.pathCopied"));
     }),
     vscode.commands.registerCommand("imde.revealFile", async (itemOrPath: ArtifactTreeItem | string) => {
       const filePath = typeof itemOrPath === "string" ? itemOrPath : itemOrPath.artifactPath;
@@ -394,7 +421,7 @@ export function activate(context: vscode.ExtensionContext) {
       // Fallback: fuzzy search in workspace for the relative source file
       if (relPath) {
         const results = await vscode.window.withProgress(
-          { location: vscode.ProgressLocation.Window, title: "Searching source file…" },
+          { location: vscode.ProgressLocation.Window, title: t("common.searchingSource") },
           () => vscode.workspace.findFiles("**/" + relPath.replace(/\\/g, "/"), null, 1)
         );
         if (results.length > 0) {
@@ -402,11 +429,12 @@ export function activate(context: vscode.ExtensionContext) {
           return;
         }
       }
-      vscode.window.showWarningMessage("Source file not found: " + (relPath || fullPath));
+      vscode.window.showWarningMessage(t("common.sourceNotFound", relPath || fullPath));
     }),
 
     // ---- Pinmux ----
     vscode.commands.registerCommand("imde.pinmux", async () => {
+      if (!requireProject()) return;
       const projectDir = runner.getProjectDir();
       try {
         const [{ discoverPinmuxTargets }, { loadPinmuxFile }, { loadBoardPinmuxFile }, { generateBoardPinmuxSource, generateBoardPinsHeader }, { createPinmuxBoard, deletePinmuxBoard, validateBoardId }, { PinmuxPanel }] = await Promise.all([
@@ -427,7 +455,7 @@ export function activate(context: vscode.ExtensionContext) {
         };
         const chips = await discoverPinmuxTargets(projectDir);
         if (chips.length === 0) {
-          vscode.window.showWarningMessage("IMDE: no BSP chips with board_pinmux.c were found.");
+          vscode.window.showWarningMessage(t("common.noBspChips"));
           return;
         }
         const chipItems = await Promise.all(chips.map(async chip => {
@@ -441,27 +469,29 @@ export function activate(context: vscode.ExtensionContext) {
           }));
           return {
             label: chip.id,
-            description: packages.length ? packages.join("  |  ") : `${chip.boards.length} board${chip.boards.length === 1 ? "" : "s"}`,
-            detail: `${chip.pinlistFiles.length} chip/package definition${chip.pinlistFiles.length === 1 ? "" : "s"}`,
+            description: packages.length ? packages.join("  |  ") : (chip.boards.length === 1 ? t("common.boardCountSingle") : t("common.boardCount", chip.boards.length)),
+            detail: chip.pinlistFiles.length === 1 ? t("common.definitionCountSingle") : t("common.definitionCount", chip.pinlistFiles.length),
             chip,
           };
         }));
         while (true) {
         const chipItem = await vscode.window.showQuickPick(
           chipItems,
-          { placeHolder: "Select a chip" },
+          { placeHolder: t("common.selectChip") },
         );
         if (!chipItem) return;
         const sources = (["project", "test"] as const).filter(source =>
           chipItem.chip.boards.some(board => board.source === source) || chipItem.chip.sourceDirectories[source]);
         while (true) {
         const sourceItem = await vscode.window.showQuickPick(
-          [{ label: "← Back", description: "Return to chip selection", alwaysShow: true, isBack: true as const }, ...sources.map(source => ({
+          [{ label: `← ${t("common.back")}`, description: t("common.returnToChipSelection"), alwaysShow: true, isBack: true as const }, ...sources.map(source => ({
             label: source,
-            description: `${chipItem.chip.boards.filter(board => board.source === source).length} board${chipItem.chip.boards.filter(board => board.source === source).length === 1 ? "" : "s"}`,
+            description: chipItem.chip.boards.filter(board => board.source === source).length === 1
+              ? t("common.boardCountSingle")
+              : t("common.boardCount", chipItem.chip.boards.filter(board => board.source === source).length),
             source,
           }))],
-          { placeHolder: `Select ${chipItem.chip.id} source` },
+          { placeHolder: t("common.selectSource", chipItem.chip.id) },
         );
         if (!sourceItem) return;
         if ("isBack" in sourceItem) break;
@@ -472,10 +502,10 @@ export function activate(context: vscode.ExtensionContext) {
           try {
             const identity = parseBoardPinmuxIdentity(await fs.promises.readFile(board.pinmuxFile, "utf8"));
             detail = identity
-              ? `Chip: ${identity.chipId} · Package: ${identity.packageId}`
-              : "Chip / Package: not specified";
+              ? t("common.chipPackageLabel", identity.chipId, identity.packageId)
+              : t("common.chipPackageNotSpecified");
           } catch (error) {
-            detail = `Chip / Package: ${error instanceof Error ? error.message : String(error)}`;
+            detail = t("common.chipPackageError", error instanceof Error ? error.message : String(error));
           }
           return {
             label: board.id,
@@ -486,14 +516,14 @@ export function activate(context: vscode.ExtensionContext) {
           };
         }));
         const boardChoices = [
-          { label: "← Back", description: "Return to source selection", alwaysShow: true, isBack: true as const },
+          { label: `← ${t("common.back")}`, description: t("common.returnToSourceSelection"), alwaysShow: true, isBack: true as const },
           ...boardItems,
-          { label: "$(add) Create blank BSP...", description: `Create under ${sourceItem.source}/bsp`, action: "create" as const },
+          { label: `$(add) ${t("common.createBlankBsp")}`, description: t("common.createUnder", sourceItem.source), action: "create" as const },
           ...(sourceBoards.length > 0
-            ? [{ label: "$(trash) Delete BSP...", description: "Remove a board and its CMake/Kconfig registration", action: "delete" as const }]
+            ? [{ label: `$(trash) ${t("common.deleteBsp")}`, description: t("common.deleteBspDescription"), action: "delete" as const }]
             : []),
         ];
-        const boardItem = await vscode.window.showQuickPick(boardChoices, { placeHolder: `Select a ${chipItem.chip.id} board` });
+        const boardItem = await vscode.window.showQuickPick(boardChoices, { placeHolder: t("common.selectBoard", chipItem.chip.id) });
         if (!boardItem) return;
         if ("isBack" in boardItem) continue;
         if (boardItem.action === "delete") {
@@ -503,11 +533,11 @@ export function activate(context: vscode.ExtensionContext) {
               description: `${board.source} · ${path.relative(projectDir, board.directory)}`,
               board,
             })),
-            { placeHolder: `Select a ${chipItem.chip.id} BSP to delete` },
+            { placeHolder: t("common.selectBspToDelete", chipItem.chip.id) },
           );
           if (!deleteItem) return;
           if (PinmuxPanel.isShowingBoard(chipItem.chip.id, deleteItem.board.id)) {
-            vscode.window.showWarningMessage(`Close the ${chipItem.chip.id}/${deleteItem.board.id} Pinmux panel before deleting its BSP.`);
+            vscode.window.showWarningMessage(t("common.closePinmuxBeforeDelete", chipItem.chip.id, deleteItem.board.id));
             return;
           }
           const boardDirectory = path.resolve(deleteItem.board.directory);
@@ -517,29 +547,29 @@ export function activate(context: vscode.ExtensionContext) {
             return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
           });
           if (dirtyDocument) {
-            vscode.window.showWarningMessage(`Save or close ${path.basename(dirtyDocument.uri.fsPath)} before deleting ${deleteItem.board.id}.`);
+            vscode.window.showWarningMessage(t("common.saveOrCloseBeforeDelete", path.basename(dirtyDocument.uri.fsPath), deleteItem.board.id));
             return;
           }
           const confirmed = await vscode.window.showWarningMessage(
-            `Delete BSP ${chipItem.chip.id}/${deleteItem.board.id}?`,
+            t("common.deleteBspConfirm", chipItem.chip.id, deleteItem.board.id),
             {
               modal: true,
-              detail: `IMDE will permanently remove ${path.relative(projectDir, boardDirectory)} and update the chip CMakeLists.txt and Kconfig registrations.`,
+              detail: t("common.deleteBspDetail", path.relative(projectDir, boardDirectory)),
             },
-            "Delete BSP",
+            t("common.deleteBspButton"),
           );
-          if (confirmed !== "Delete BSP") return;
+          if (confirmed !== t("common.deleteBspButton")) return;
           const deleted = await deletePinmuxBoard({
             boardId: deleteItem.board.id,
             chipId: chipItem.chip.id,
             chipDirectory: deleteItem.board.chipDirectory,
           });
-          vscode.window.showInformationMessage(`IMDE: deleted ${chipItem.chip.id}/${deleted.boardId} and updated board integration.`);
+          vscode.window.showInformationMessage(t("common.bspDeleted", chipItem.chip.id, deleted.boardId));
           refreshProjectState({ map: true });
           return;
         }
         if (chipItem.chip.pinlistFiles.length === 0) {
-          throw new Error(`No .impx pinlist found for ${chipItem.chip.id}.`);
+          throw new Error(t("common.noPinlist", chipItem.chip.id));
         }
         let pinlistFile = chipItem.chip.pinlistFiles[0];
         const { resolveBoardPinlist } = await import("./pinmux/boardIdentity");
@@ -553,7 +583,7 @@ export function activate(context: vscode.ExtensionContext) {
               const { definition } = await loadDefinition(filePath);
               return {
                 label: definition.package.name,
-                description: `${definition.chip.name} · ${definition.package.id} · ${definition.package.pinCount} pins · ${path.relative(projectDir, filePath)}`,
+                description: t("common.pinCountDescription", definition.chip.name, definition.package.id, definition.package.pinCount, path.relative(projectDir, filePath)),
                 filePath,
               };
             } catch {
@@ -562,7 +592,7 @@ export function activate(context: vscode.ExtensionContext) {
           }));
           const pinlistItem = await vscode.window.showQuickPick(
             packageItems,
-            { placeHolder: `Select a ${chipItem.chip.id} package` },
+            { placeHolder: t("common.selectPackage", chipItem.chip.id) },
           );
           if (!pinlistItem) return;
           pinlistFile = pinlistItem.filePath;
@@ -570,7 +600,7 @@ export function activate(context: vscode.ExtensionContext) {
         const { definition, filePath } = await loadDefinition(pinlistFile);
         if (boardItem.action === "create") {
           const boardId = await vscode.window.showInputBox({
-            prompt: `Create a blank ${chipItem.chip.id} BSP`,
+            prompt: t("common.createBlankBspPrompt", chipItem.chip.id),
             placeHolder: "pd_lock",
             validateInput: value => validateBoardId(value.trim()),
           });
@@ -582,14 +612,14 @@ export function activate(context: vscode.ExtensionContext) {
           });
           const boardPinsSource = generateBoardPinsHeader(chipItem.chip.id, normalizedBoardId, []);
           const confirmed = await vscode.window.showWarningMessage(
-            `Create blank BSP ${chipItem.chip.id}/${normalizedBoardId}?`,
+            t("common.createBlankBspConfirm", chipItem.chip.id, normalizedBoardId),
             {
               modal: true,
-              detail: "IMDE will create an empty board_pinmux.c and board_pins.h, plus the board CMake/Kconfig files. Existing boards are not copied.",
+              detail: t("common.createBlankBspDetail"),
             },
-            "Create Board",
+            t("common.createBoardButton"),
           );
-          if (confirmed !== "Create Board") return;
+          if (confirmed !== t("common.createBoardButton")) return;
           const created = await createPinmuxBoard({
             boardId: normalizedBoardId,
             chipId: chipItem.chip.id,
@@ -608,12 +638,13 @@ export function activate(context: vscode.ExtensionContext) {
         }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        vscode.window.showErrorMessage(`IMDE: Pinmux operation failed. ${message}`);
+        vscode.window.showErrorMessage(t("common.pinmuxOperationFailed", message));
       }
     }),
 
     // ---- Map View ----
     vscode.commands.registerCommand("imde.viewMap", async (item?: ArtifactTreeItem) => {
+      if (!requireProject()) return;
       let filePath: string | undefined;
       if (typeof item === "string") {
         filePath = item;
@@ -624,17 +655,17 @@ export function activate(context: vscode.ExtensionContext) {
         const data = await runner.captureJson<{ artifacts?: Record<string, { path: string; exists: boolean }> }>("artifacts");
         if (data?.artifacts) {
           const maps = Object.entries(data.artifacts)
-            .filter(([k, v]) => k.endsWith(".map") && v.exists)
+            .filter(([k, v]) => k.toLowerCase().endsWith(".map") && v.exists)
             .map(([k, v]) => ({ label: k, path: v.path }));
           if (maps.length === 1) {
             filePath = maps[0].path;
           } else if (maps.length > 1) {
-            const picked = await vscode.window.showQuickPick(maps, { placeHolder: "Select a .map file to view" });
+            const picked = await vscode.window.showQuickPick(maps, { placeHolder: t("common.selectMapFile") });
             filePath = picked?.path;
           }
         }
         if (!filePath) {
-          vscode.window.showWarningMessage("No .map artifact found. Build first?");
+          vscode.window.showWarningMessage(t("common.noMapArtifact"));
           return;
         }
       }
@@ -643,30 +674,32 @@ export function activate(context: vscode.ExtensionContext) {
         const { MapViewPanel } = await import("./mapview/panel");
         MapViewPanel.createOrShow(filePath, mapData, runner.getProjectDir());
       } catch (err: any) {
-        vscode.window.showErrorMessage(`Failed to parse map file: ${err.message}`);
+        vscode.window.showErrorMessage(t("common.failedParseMap", err.message));
       }
     }),
 
     // ---- GUI Config (Visual Kconfig Editor) ----
     vscode.commands.registerCommand("imde.guiConfig", async (uri?: vscode.Uri) => {
+      if (!requireProject()) return;
       const workspaceFolder = uri
         ? vscode.workspace.getWorkspaceFolder(uri)
-        : vscode.workspace.workspaceFolders?.[0];
+        : vscode.workspace.workspaceFolders?.find(folder => folder.uri.fsPath === runner.getProjectDir())
+          ?? vscode.workspace.workspaceFolders?.[0];
 
       if (!workspaceFolder) {
-        vscode.window.showErrorMessage("Please open a workspace folder first.");
+        vscode.window.showErrorMessage(t("common.openWorkspaceFirst"));
         return;
       }
 
       // Check .config exists
-      const projDir = workspaceFolder.uri.fsPath;
+      const projDir = runner.getProjectDir();
       const configPath = path.join(projDir, ".config");
       if (!fs.existsSync(configPath)) {
         const action = await vscode.window.showWarningMessage(
-          "No .config found. Select a defconfig to generate one.",
-          "Select Defconfig"
+          t("common.noConfigFound"),
+          t("common.selectDefconfig")
         );
-        if (action === "Select Defconfig") {
+        if (action === t("common.selectDefconfig")) {
           await selectDefconfig(runner, context);
         }
         return;
@@ -675,8 +708,8 @@ export function activate(context: vscode.ExtensionContext) {
       // .config exists but build directory may have been cleaned — auto-configure
       const cmakeCache = path.join(projDir, "build", "CMakeCache.txt");
       if (!fs.existsSync(cmakeCache)) {
-        const configured = await runManagedAction("configure", [], "IMDE Configure", {
-          successMessage: "Configure completed",
+        const configured = await runManagedAction("configure", [], t("common.imdeConfigure"), {
+          successMessage: t("common.configureCompleted"),
           syncIntelliSense: true,
           refreshMap: true,
         });
@@ -696,20 +729,19 @@ export function activate(context: vscode.ExtensionContext) {
           vscode.Uri.file(configPath),
         );
       } catch (error: any) {
-        vscode.window.showErrorMessage(`Failed to open IMDE GUI Config: ${error.message}`);
+        vscode.window.showErrorMessage(t("common.failedOpenGuiConfig", error.message));
       }
     }),
 
     // ---- IntelliSense ----
     vscode.commands.registerCommand("imde.setupIntelliSense", () => {
+      if (!requireProject()) return;
       runner.invalidateJsonCache();
       const msg = intelliSenseSync();
       if (msg) {
         vscode.window.showInformationMessage(msg);
       } else {
-        vscode.window.showWarningMessage(
-          "IMDE: compile_commands.json not found. Run `imde configure` first."
-        );
+        vscode.window.showWarningMessage(t("common.compileCommandsNotFound"));
       }
     }),
 
@@ -735,41 +767,176 @@ export function activate(context: vscode.ExtensionContext) {
     return item;
   };
 
-  const mapBar = mkBar("$(symbol-color) Map", "imde.viewMap", "View Memory Map", 95);
-  const artifactsDirectory = path.join(runner.getProjectDir(), "build", "artifacts");
+  let statusBarItems: vscode.StatusBarItem[] = [];
+  let mapBar: vscode.StatusBarItem | undefined;
+  let hasMapArtifact = false;
+  let mapWatcher: vscode.FileSystemWatcher | undefined;
+  let mapWatcherRoot = "";
+
+  async function detectMapArtifact(): Promise<boolean> {
+    if (!hasProject()) {
+      return false;
+    }
+    try {
+      const root = runner.getProjectDir();
+      const matches = await fastGlob("build/artifacts/**/*.map", {
+        cwd: root,
+        onlyFiles: true,
+        dot: true,
+        followSymbolicLinks: false,
+      });
+      return matches.length > 0;
+    } catch {
+      return false;
+    }
+  }
+
+  const statusBarDefinitions: Record<
+    StatusBarItemId,
+    { text: () => string; command: string; tooltip: () => string }
+  > = {
+    environment: {
+      text: () => `$(terminal-bash) IMDE ${PACKAGE_JSON.version || ""}`.trim(),
+      command: "imde.openEnv",
+      tooltip: () => t("common.openTerminal"),
+    },
+    configure: {
+      text: () => `$(settings-gear) ${t("common.configure")}`,
+      command: "imde.configure",
+      tooltip: () => t("common.configure"),
+    },
+    selectDefconfig: {
+      text: () => `$(list-selection) ${t("common.select")}`,
+      command: "imde.selectDefconfig",
+      tooltip: () => t("common.selectDefconfig"),
+    },
+    pinmux: {
+      text: () => `$(circuit-board) ${t("common.pinmux")}`,
+      command: "imde.pinmux",
+      tooltip: () => t("common.openPinmux"),
+    },
+    guiConfig: {
+      text: () => `$(settings) ${t("common.config")}`,
+      command: "imde.guiConfig",
+      tooltip: () => t("common.guiConfig"),
+    },
+    build: {
+      text: () => `$(play) ${t("common.build")}`,
+      command: "imde.build",
+      tooltip: () => t("common.build"),
+    },
+    clean: {
+      text: () => `$(trash) ${t("common.clean")}`,
+      command: "imde.clean",
+      tooltip: () => t("common.clean"),
+    },
+    fullClean: {
+      text: () => `$(trash) ${t("common.fullClean")}`,
+      command: "imde.fullclean",
+      tooltip: () => t("common.fullClean"),
+    },
+    viewMap: {
+      text: () => `$(symbol-color) ${t("common.map")}`,
+      command: "imde.viewMap",
+      tooltip: () => t("common.viewMemoryMap"),
+    },
+  };
+
+  function rebuildStatusBar(): void {
+    statusBarItems.forEach(item => item.dispose());
+    statusBarItems = [];
+    mapBar = undefined;
+
+    const configured = vscode.workspace.getConfiguration("imde").get<unknown>("statusBar.items");
+    const ids = configured === undefined
+      ? [...DEFAULT_STATUS_BAR_ITEMS]
+      : normalizeStatusBarItems(configured);
+    const total = ids.length;
+    ids.forEach((id, index) => {
+      const definition = statusBarDefinitions[id];
+      if (!definition) return;
+      const priority = 100 - ((index / Math.max(1, total)) * 10);
+      const item = mkBar(definition.text(), definition.command, definition.tooltip(), priority);
+      if (id === "viewMap") {
+        mapBar = item;
+        if (!hasMapArtifact) item.hide();
+      }
+      statusBarItems.push(item);
+    });
+  }
 
   async function updateMapBarVisibility() {
-    try {
-      const entries = await fs.promises.readdir(artifactsDirectory, { withFileTypes: true });
-      const hasMap = entries.some(entry => entry.isFile() && entry.name.toLowerCase().endsWith(".map"));
-      if (hasMap) { mapBar.show(); }
-      else { mapBar.hide(); }
-    } catch {
-      mapBar.hide();
+    if (!hasProject()) {
+      hasMapArtifact = false;
+      mapBar?.hide();
+      return;
+    }
+    hasMapArtifact = await detectMapArtifact();
+    if (mapBar) {
+      if (hasMapArtifact) mapBar.show();
+      else mapBar.hide();
     }
   }
   refreshMapStatus = () => { void updateMapBarVisibility(); };
 
-  const mapWatcher = vscode.workspace.createFileSystemWatcher(
-    new vscode.RelativePattern(vscode.Uri.file(runner.getProjectDir()), "build/artifacts/**/*.map"),
+  function rebuildMapWatcher(): void {
+    mapWatcher?.dispose();
+    mapWatcher = undefined;
+    mapWatcherRoot = "";
+    if (!hasProject()) {
+      return;
+    }
+    const root = runner.getProjectDir();
+    if (!root) {
+      return;
+    }
+    mapWatcherRoot = root;
+    mapWatcher = vscode.workspace.createFileSystemWatcher(
+      new vscode.RelativePattern(vscode.Uri.file(root), "build/artifacts/**/*.map"),
+    );
+    mapWatcher.onDidCreate(() => { void updateMapBarVisibility(); });
+    mapWatcher.onDidChange(() => { void updateMapBarVisibility(); });
+    mapWatcher.onDidDelete(() => { void updateMapBarVisibility(); });
+  }
+
+  refreshProjectContext = () => {
+    const root = runner.getProjectDir();
+    diagnostics.setWorkspaceRoot(root);
+    if (fileWatcher) {
+      fileWatcher.initialize(root || undefined);
+    }
+    if (root !== mapWatcherRoot) {
+      rebuildMapWatcher();
+    }
+    if (root) {
+      buildTree.refresh();
+      artifactsTree.refresh();
+      doctorTree.refresh(true);
+      refreshMapStatus?.();
+    } else {
+      hasMapArtifact = false;
+      mapBar?.hide();
+    }
+  };
+  refreshProjectConfig = () => {
+    rebuildStatusBar();
+    void updateMapBarVisibility();
+  };
+
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration(event => {
+      if (event.affectsConfiguration("imde.statusBar.items")) {
+        rebuildStatusBar();
+        void updateMapBarVisibility();
+      }
+    }),
   );
-  const refreshMapBar = () => { void updateMapBarVisibility(); };
-  mapWatcher.onDidCreate(refreshMapBar);
-  mapWatcher.onDidChange(refreshMapBar);
-  mapWatcher.onDidDelete(refreshMapBar);
-  context.subscriptions.push(mapWatcher);
   const initialMapTimer = setTimeout(updateMapBarVisibility, 2000);
   context.subscriptions.push({ dispose: () => clearTimeout(initialMapTimer) });
 
-  context.subscriptions.push(
-    mkBar(`$(terminal-bash) IMDE ${PACKAGE_JSON.version || ""}`.trim(), "imde.openEnv", "Open IMDE terminal and source environment", 100),
-    mkBar("$(list-selection) Select", "imde.selectDefconfig", "Select Defconfig", 99),
-    mkBar("$(circuit-board) Pinmux", "imde.pinmux", "Open Pinmux", 98.5),
-    mkBar("$(settings) Config", "imde.guiConfig", "GUI Config", 98),
-    mkBar("$(play) Build", "imde.build", "Build", 97),
-    mkBar("$(trash) Full Clean", "imde.fullclean", "Remove the IMDE build directory", 96),
-    mapBar,
-  );
+  rebuildStatusBar();
+  rebuildMapWatcher();
+  void updateMapBarVisibility();
 }
 
 async function reportResult(runner: ImdeRunner, command: string, result: ImdeCommandResult): Promise<void> {
@@ -777,11 +944,13 @@ async function reportResult(runner: ImdeRunner, command: string, result: ImdeCom
     return;
   }
 
-  const reason = result.timedOut ? "timed out" : `failed with exit code ${result.code ?? "unknown"}`;
+  const reason = result.timedOut
+    ? t("common.timedOut")
+    : (result.code === null ? t("common.commandFailedUnknown") : t("common.commandFailed", result.code));
   const action = vscode.workspace.getConfiguration("imde").get<boolean>("showOutputOnError") ?? true
-    ? await vscode.window.showErrorMessage(`IMDE ${command} ${reason}.`, "Show Terminal")
-    : await vscode.window.showErrorMessage(`IMDE ${command} ${reason}.`);
-  if (action === "Show Terminal") {
+    ? await vscode.window.showErrorMessage(t("common.commandFailedAtRuntime", command, reason), t("common.showTerminal"))
+    : await vscode.window.showErrorMessage(t("common.commandFailedAtRuntime", command, reason));
+  if (action === t("common.showTerminal")) {
     runner.showCommandTerminal();
   }
 }

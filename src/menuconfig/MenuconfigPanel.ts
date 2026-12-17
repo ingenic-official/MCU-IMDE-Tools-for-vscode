@@ -18,7 +18,7 @@ import { KconfigServer } from "./KconfigServer";
 import { MenuChunkTask, groupChunkTasksForBatches, splitMenusForChunkedTransfer } from "./MenuTransferSerializer";
 import { runUnsavedCloseFlow } from "./unsavedCloseFlow";
 import { Logger } from "../logger/logger";
-import { t } from "../i18n";
+import { getWebviewI18nPayload, t } from "../i18n";
 
 type WebviewColorTheme = "light" | "dark";
 
@@ -110,9 +110,9 @@ export class MenuconfigPanel {
     this.configFile = configFile;
     this.trace(`constructor start target=${targetFile?.fsPath || "(active)"}`);
 
-    const menuconfigPanelTitle = targetFile 
-      ? `IMDE GUI Config - ${path.basename(targetFile.fsPath)}`
-      : "IMDE GUI Config";
+    const menuconfigPanelTitle = targetFile
+      ? `${t("common.guiConfig")} - ${path.basename(targetFile.fsPath)}`
+      : t("common.guiConfig");
     this.panel = vscode.window.createWebviewPanel(
       MenuconfigPanel.viewType,
       menuconfigPanelTitle,
@@ -138,10 +138,10 @@ export class MenuconfigPanel {
     this.registerColorThemeSync();
 
     const menuconfigViewDict = {
-      apply: "Apply",
-      discard: "Discard",
-      reset: "Reset",
-      save: "Save",
+      apply: t("common.apply"),
+      discard: t("common.discard"),
+      reset: t("common.reset"),
+      save: t("common.save"),
     };
     this.panel.webview.postMessage({
       command: "load_dictionary",
@@ -171,24 +171,24 @@ export class MenuconfigPanel {
         case "saveChanges":
           if (this.kconfigServer) {
             const ans = await vscode.window.showInformationMessage(
-              "Apply changes to .config and reconfigure?", { modal: true },
-              "Apply"
+              t("common.applyChanges"), { modal: true },
+              t("common.apply")
             );
-            if (ans !== "Apply") break;
+            if (ans !== t("common.apply")) break;
             try {
               await this.kconfigServer.saveConfig();
-              vscode.window.setStatusBarMessage(`$(check) ${t('save.success')}`, 3000);
+              vscode.window.setStatusBarMessage(`$(check) ${t("common.saveSuccess")}`, 3000);
               const configured = await vscode.commands.executeCommand<boolean>("imde.configure");
               if (configured === false) {
-                vscode.window.setStatusBarMessage("$(warning) Config saved but configure failed", 5000);
+                vscode.window.setStatusBarMessage(`$(warning) ${t("common.configSavedButConfigureFailed")}`, 5000);
               }
             } catch (error) {
               const errorMessage = error instanceof Error ? error.message : String(error);
-              vscode.window.showErrorMessage(`${t('save.failed')}: ${errorMessage}`);
+              vscode.window.showErrorMessage(t("common.saveFailed", errorMessage));
               Logger.error("Save configuration failed", error as Error);
             }
           } else {
-            vscode.window.setStatusBarMessage("$(check) Configuration saved!", 3000);
+            vscode.window.setStatusBarMessage(`$(check) ${t("common.configurationSaved")}`, 3000);
           }
           break;
         case "discardChanges":
@@ -196,14 +196,14 @@ export class MenuconfigPanel {
             try {
               await this.kconfigServer.discardChanges();
               // 使用状态栏消息，3秒后自动关闭
-              vscode.window.setStatusBarMessage(`$(discard) ${t('discard.success')}`, 3000);
+              vscode.window.setStatusBarMessage(`$(discard) ${t("common.discardSuccess")}`, 3000);
             } catch (error) {
               const errorMessage = error instanceof Error ? error.message : String(error);
-              vscode.window.showErrorMessage(`${t('discard.failed')}: ${errorMessage}`);
+              vscode.window.showErrorMessage(`${t("common.discardFailed")}: ${errorMessage}`);
               Logger.error("Discard changes failed", error as Error);
             }
           } else {
-            vscode.window.setStatusBarMessage("$(discard) Changes discarded!", 3000);
+            vscode.window.setStatusBarMessage(`$(discard) ${t("common.changesDiscarded")}`, 3000);
           }
           break;
         case "requestInitValues": {
@@ -226,10 +226,10 @@ export class MenuconfigPanel {
           try {
             const refreshedMenus = await this.kconfigServer.reloadFromDisk();
             this.safelySendMenuData("refresh_values", refreshedMenus);
-            vscode.window.setStatusBarMessage("$(refresh) Configuration refreshed", 2000);
+            vscode.window.setStatusBarMessage(`$(refresh) ${t("common.configurationRefreshed")}`, 2000);
           } catch (error) {
             Logger.error("refreshConfig failed", error as Error);
-            vscode.window.showErrorMessage("Failed to refresh configuration");
+            vscode.window.showErrorMessage(t("common.failedRefreshConfig"));
           }
           break;
         
@@ -244,23 +244,23 @@ export class MenuconfigPanel {
           if (this.kconfigServer) {
             await vscode.window.withProgress({
               location: vscode.ProgressLocation.Notification,
-              title: t('reset.progress.title'),
+              title: t("common.resetProgressTitle"),
               cancellable: false
             }, async (progress) => {
               try {
-                progress.report({ increment: 30, message: t('reset.progress.clearing') });
+                progress.report({ increment: 30, message: t("common.resetProgressClearing") });
                 await this.kconfigServer!.resetToDefaults();
 
-                progress.report({ increment: 60, message: t('reset.progress.loading') });
+                progress.report({ increment: 60, message: t("common.resetProgressLoading") });
                 const resetMenus = this.kconfigServer!.getMenus();
                 this.safelySendMenuData("refresh_values", resetMenus);
 
-                progress.report({ increment: 100, message: t('reset.progress.complete') });
+                progress.report({ increment: 100, message: t("common.resetProgressComplete") });
                 // 使用状态栏消息，3秒后自动关闭
-                vscode.window.setStatusBarMessage(`$(refresh) ${t('reset.success')}`, 3000);
+                vscode.window.setStatusBarMessage(`$(refresh) ${t("common.resetSuccess")}`, 3000);
               } catch (error) {
                 const errorMessage = error instanceof Error ? error.message : String(error);
-                vscode.window.showErrorMessage(`${t('reset.failed')}: ${errorMessage}`);
+                vscode.window.showErrorMessage(`${t("common.resetFailed")}: ${errorMessage}`);
                 Logger.error("Reset to defaults failed", error as Error);
               }
             });
@@ -289,20 +289,30 @@ export class MenuconfigPanel {
         case "saveDefconfig": {
           if (!this.kconfigServer) break;
           const input = await vscode.window.showInputBox({
-            prompt: "Save defconfig as...",
+            prompt: t("common.saveAsTitle"),
             placeHolder: "config/g32s10/g32s10_v1_defconfig",
-            validateInput: (v) => v.trim() ? undefined : "Path is required",
+            validateInput: (v) => {
+              const relative = v.trim();
+              if (!relative) return t("common.pathRequired");
+              if (path.isAbsolute(relative)) return t("common.pathRequired");
+              const resolved = path.resolve(this.curWorkspaceFolder.fsPath, relative);
+              const inside = path.relative(this.curWorkspaceFolder.fsPath, resolved);
+              if (!inside || inside.startsWith("..") || path.isAbsolute(inside)) {
+                return t("common.pathRequired");
+              }
+              return undefined;
+            },
           });
           if (input) {
-            const filepath = path.join(this.curWorkspaceFolder.fsPath, input.trim());
+            const filepath = path.resolve(this.curWorkspaceFolder.fsPath, input.trim());
             try {
               const configContent = await this.kconfigServer.exportConfigText();
               await fs.promises.mkdir(path.dirname(filepath), { recursive: true });
               await fs.promises.writeFile(filepath, configContent, "utf8");
-              vscode.window.showInformationMessage("Config saved: " + input.trim());
+              vscode.window.showInformationMessage(t("common.configSavedAs", input.trim()));
             } catch (error) {
               const errorMessage = error instanceof Error ? error.message : String(error);
-              vscode.window.showErrorMessage("Save failed: " + errorMessage);
+              vscode.window.showErrorMessage(t("common.saveFailed", errorMessage));
               Logger.error("Save defconfig failed", error as Error);
             }
           }
@@ -360,11 +370,11 @@ export class MenuconfigPanel {
           vscode.window.setStatusBarMessage(message);
         },
         text: {
-          unsavedMessage: t("close.unsavedMessage"),
-          saveButton: t("close.saveButton"),
-          noSaveButton: t("close.noSaveButton"),
-          saveSuccess: t("close.saveSuccess"),
-          saveFailed: t("close.saveFailed"),
+          unsavedMessage: t("common.unsavedChangesMessage"),
+          saveButton: t("common.yes"),
+          noSaveButton: t("common.no"),
+          saveSuccess: t("common.saveSuccess"),
+          saveFailed: t("common.saveFailedPlain"),
         },
       });
     } finally {
@@ -615,7 +625,8 @@ export class MenuconfigPanel {
       this.panel.webview.postMessage(messageData);
     } catch (error) {
       Logger.error(`Failed to send ${command} data to webview`, error as Error);
-      vscode.window.showErrorMessage(`Failed to update configuration display. ${error instanceof Error ? error.message : 'Unknown error'}`);
+      vscode.window.showErrorMessage(t("common.failedUpdateConfigDisplay",
+        error instanceof Error ? error.message : t("common.unknownError")));
     }
   }
 
@@ -750,14 +761,15 @@ export class MenuconfigPanel {
     const nonce = this.getNonce();
     const sanitizedColorKind = colorThemeKind.replace(/"/g, "&quot;");
     const sanitizedSavedTheme = savedGuiTheme === "light" || savedGuiTheme === "dark" ? savedGuiTheme : "";
+    const locale = getWebviewI18nPayload().locale;
     
     return `<!DOCTYPE html>
-        <html lang="en">
+        <html lang="${locale}">
         <head>
             <meta charset="UTF-8">
             <meta name="viewport" content="width=device-width, initial-scale=1.0">
             <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${this.panel.webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}' 'unsafe-eval'; font-src ${this.panel.webview.cspSource}; img-src ${this.panel.webview.cspSource} https: data:; connect-src ${this.panel.webview.cspSource};">
-            <title>IMDE GUI Config</title>
+            <title>${t("common.guiConfig")}</title>
             <style>
               body {
                 margin: 0;
@@ -773,7 +785,8 @@ export class MenuconfigPanel {
             </style>
             </head>
             <body>
-              <div id="menuconfig">Loading...</div>
+              <div id="menuconfig">${t("common.loading")}</div>
+              <script nonce="${nonce}">window.__IMDE_I18N__ = ${this.escapeScriptJson(getWebviewI18nPayload())};</script>
               <script nonce="${nonce}">window.__KCONFIG_VSCODE_COLOR_THEME__ = "${sanitizedColorKind}";window.__IMDE_GUI_THEME_OVERRIDE__ = "${sanitizedSavedTheme}";</script>
               <script nonce="${nonce}" src="${scriptPath}"></script>
             </body>
@@ -787,5 +800,9 @@ export class MenuconfigPanel {
       text += possible.charAt(Math.floor(Math.random() * possible.length));
     }
     return text;
+  }
+
+  private escapeScriptJson(value: unknown): string {
+    return JSON.stringify(value).replace(/</g, "\\u003c").replace(/>/g, "\\u003e");
   }
 }

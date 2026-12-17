@@ -199,6 +199,7 @@ function requestInitialPayloadWithRetry(): void {
   store.requestInitValues();
 }
 
+let initialRequestRetryCount = 0;
 function stopInitialRequestRetry(): void {
   if (initialRequestRetryTimer !== undefined) {
     clearInterval(initialRequestRetryTimer);
@@ -208,10 +209,11 @@ function stopInitialRequestRetry(): void {
 
 requestInitialPayloadWithRetry();
 initialRequestRetryTimer = setInterval(() => {
-  if (initialPayloadReceived) {
+  if (initialPayloadReceived || initialRequestRetryCount >= 60) {
     stopInitialRequestRetry();
     return;
   }
+  initialRequestRetryCount += 1;
   requestInitialPayloadWithRetry();
 }, 300);
 
@@ -275,7 +277,7 @@ window.addEventListener("message", (event: any) => {
     case "load_initial_values_error":
       stopInitialRequestRetry();
       clearPendingInitialChunks();
-      store.finishInitialLoadWithError(message.error || t('error.loadFailed'));
+      store.finishInitialLoadWithError(message.error || t('common.failedLoadConfiguration'));
       break;
     case "load_initial_values":
       initialPayloadReceived = true;

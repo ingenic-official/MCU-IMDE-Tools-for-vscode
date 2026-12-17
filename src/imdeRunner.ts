@@ -4,6 +4,18 @@ import * as path from "path";
 import * as fs from "fs";
 import * as os from "os";
 import { StringDecoder } from "string_decoder";
+import { t } from "./i18n";
+import { discoverImdeProjectRoot } from "./projectDiscovery";
+
+type TerminalShellIntegrationLike = {
+  executeCommand(commandLine: string): TerminalShellExecutionLike;
+};
+
+type TerminalShellExecutionLike = unknown;
+
+type TerminalWithShellIntegration = vscode.Terminal & {
+  shellIntegration?: TerminalShellIntegrationLike;
+};
 
 export interface ImdeCommandResult {
   code: number | null;
@@ -50,6 +62,7 @@ export class ImdeRunner implements vscode.Disposable {
   private terminalEnvReady = false;
   private terminalEnvReadyPromise: Promise<void> | undefined;
   private static loginEnvCache: Record<string, string> | null = null;
+  private static _systemPythonCache: string | null | undefined;
 
   dispose(): void {
     this.jsonCache.clear();
@@ -64,6 +77,7 @@ export class ImdeRunner implements vscode.Disposable {
   public resetProjectCheck(): void {
     this._projectChecked = false;
     this._projectRoot = null;
+    ImdeRunner._systemPythonCache = undefined;
   }
 
   /** True when a valid IMDE project (containing imde.json) was resolved. */
@@ -84,36 +98,20 @@ export class ImdeRunner implements vscode.Disposable {
 
     const cfg = vscode.workspace.getConfiguration("imde");
     const configured = cfg.get<string>("projectDir")?.trim();
-    if (configured) {
-      const resolved = path.resolve(configured);
-      if (fs.existsSync(path.join(resolved, "imde.json"))) {
-        this._projectRoot = resolved;
-        return;
-      }
-      this.output.appendLine(`IMDE: configured projectDir "${resolved}" does not contain imde.json`);
-    }
-
-    const ws = vscode.workspace.workspaceFolders;
-    if (!ws?.length) {
-      this._projectRoot = null;
+    const workspaceFolders = (vscode.workspace.workspaceFolders ?? []).map(folder => folder.uri.fsPath);
+    const discovery = discoverImdeProjectRoot({
+      configuredProjectDir: configured,
+      workspaceFolders,
+    });
+    this._projectRoot = discovery.root;
+    if (discovery.root) {
       return;
     }
-
-    let dir = ws[0].uri.fsPath;
-    let depth = 0;
-    const MAX_DEPTH = 10;
-    while (dir !== path.dirname(dir) && depth < MAX_DEPTH) {
-      if (fs.existsSync(path.join(dir, "imde.json"))) {
-        this._projectRoot = dir;
-        return;
-      }
-      dir = path.dirname(dir);
-      depth++;
+    if (configured) {
+      this.output.appendLine(`IMDE: no project root was found from configured projectDir "${configured}".`);
     }
-    // Not found within limit — not an IMDE workspace
-    this._projectRoot = null;
     this.output.appendLine(
-      `IMDE: imde.json not found within ${MAX_DEPTH} levels above workspace root. Extension will stay idle.`
+      `IMDE: no IMDE project root found near workspace root(s): ${discovery.searched.join(", ") || "(none)"}.`
     );
   }
 
@@ -202,9 +200,6 @@ export class ImdeRunner implements vscode.Disposable {
     this.output.appendLine(`[${new Date().toLocaleTimeString()}] ${message}`);
   }
 
-  /** Cached result of system Python probe — probe only once per session. */
-  private static _systemPythonCache: string | null | undefined;
-
   /** Find the Python executable to use (bundled or system). */
   private python(): string | null {
     if (!this.isValidImdeProject) return null;
@@ -217,7 +212,7 @@ export class ImdeRunner implements vscode.Disposable {
     }
 
     // Probe for system Python once per session (spawnSync is blocking).
-    if (ImdeRunner._systemPythonCache !== undefined) {
+    if (this._projectRoot && ImdeRunner._systemPythonCache !== undefined) {
       return ImdeRunner._systemPythonCache;
     }
 
@@ -309,7 +304,7 @@ export class ImdeRunner implements vscode.Disposable {
   /** Run IMDE in the shared terminal. Use this for interactive commands. */
   runTerminal(cmd: string, args: string[] = [], opts?: { show?: boolean }): void {
     if (!this.isValidImdeProject) {
-      vscode.window.showWarningMessage("IMDE: not an IMDE project (imde.json not found).");
+      vscode.window.showWarningMessage(t("common.notImdeProjectShort"));
       return;
     }
     const proj = this._projectRoot!;
@@ -331,7 +326,7 @@ export class ImdeRunner implements vscode.Disposable {
    *  Call this to ensure the shell can run `imde` commands directly. */
   openEnvTerminal(show = true): void {
     if (!this.isValidImdeProject) {
-      vscode.window.showWarningMessage("IMDE: not an IMDE project (imde.json not found).");
+      vscode.window.showWarningMessage(t("common.notImdeProjectShort"));
       return;
     }
     const proj = this._projectRoot!;
@@ -346,7 +341,7 @@ export class ImdeRunner implements vscode.Disposable {
   /** Source the environment on first use, then run doctor on later clicks. */
   openEnvOrRunDoctor(show = true): void {
     if (!this.isValidImdeProject) {
-      vscode.window.showWarningMessage("IMDE: not an IMDE project (imde.json not found).");
+      vscode.window.showWarningMessage(t("common.notImdeProjectShort"));
       return;
     }
     const proj = this._projectRoot!;
@@ -421,6 +416,15 @@ export class ImdeRunner implements vscode.Disposable {
   }
 
   async runCommand(cmd: string, args: string[] = [], opts: ImdeRunOptions = {}): Promise<ImdeCommandResult> {
+    if (!this.isValidImdeProject) {
+      return {
+        code: null,
+        stdout: "",
+        stderr: t("common.notImdeProjectShort"),
+        timedOut: false,
+        commandLine: cmd,
+      };
+    }
     const run = async (token = opts.cancellationToken) => {
       if (token?.isCancellationRequested) {
         return {
@@ -453,10 +457,10 @@ export class ImdeRunner implements vscode.Disposable {
       { location: vscode.ProgressLocation.Notification, title: opts.progressTitle, cancellable: true },
       async (progress, token) => {
         const started = Date.now();
-        progress.report({ message: opts.progressDetail ?? "Starting..." });
+        progress.report({ message: opts.progressDetail ?? t("common.starting") });
         const timer = setInterval(() => {
           const elapsed = Math.max(1, Math.floor((Date.now() - started) / 1000));
-          progress.report({ message: `${opts.progressDetail ?? "Running"} (${elapsed}s)` });
+          progress.report({ message: `${opts.progressDetail ?? t("common.running")} (${elapsed}s)` });
         }, 1000);
 
         try {
@@ -464,12 +468,12 @@ export class ImdeRunner implements vscode.Disposable {
           const elapsed = Math.max(0, Math.floor((Date.now() - started) / 1000));
           progress.report({
             message: result.code === 0 && !result.timedOut
-              ? `Completed in ${elapsed}s`
+              ? t("common.completedIn", elapsed)
               : result.cancelled
-                ? `Cancelled after ${elapsed}s`
+                ? t("common.cancelledAfter", elapsed)
                 : result.timedOut
-                  ? `Timed out after ${elapsed}s`
-                  : `Failed after ${elapsed}s`,
+                  ? t("common.timedOutAfter", elapsed)
+                  : t("common.failedAfter", elapsed),
           });
           return result;
         } finally {
@@ -554,7 +558,7 @@ export class ImdeRunner implements vscode.Disposable {
       const py = this.python();
       const imde = this.imdePy();
       if (!py) {
-        vscode.window.showErrorMessage("Python not found");
+        vscode.window.showErrorMessage(t("common.pythonNotFound"));
         return Promise.resolve({ code: null, stdout: "", stderr: "Python not found", timedOut: false, commandLine: "" });
       }
       if (!fs.existsSync(imde)) {
@@ -697,9 +701,10 @@ export class ImdeRunner implements vscode.Disposable {
   private waitForShellIntegration(
     terminal: vscode.Terminal,
     timeoutMs: number,
-  ): Promise<vscode.TerminalShellIntegration | undefined> {
-    if (terminal.shellIntegration) {
-      return Promise.resolve(terminal.shellIntegration);
+  ): Promise<TerminalShellIntegrationLike | undefined> {
+    const shellTerminal = terminal as TerminalWithShellIntegration;
+    if (shellTerminal.shellIntegration) {
+      return Promise.resolve(shellTerminal.shellIntegration);
     }
 
     return new Promise(resolve => {
@@ -707,7 +712,18 @@ export class ImdeRunner implements vscode.Disposable {
         subscription.dispose();
         resolve(undefined);
       }, timeoutMs);
-      const subscription = vscode.window.onDidChangeTerminalShellIntegration(event => {
+      const onDidChangeShellIntegration = (vscode.window as typeof vscode.window & {
+        onDidChangeTerminalShellIntegration?: (listener: (event: {
+          terminal: vscode.Terminal;
+          shellIntegration: TerminalShellIntegrationLike;
+        }) => void) => vscode.Disposable;
+      }).onDidChangeTerminalShellIntegration;
+      if (typeof onDidChangeShellIntegration !== "function") {
+        clearTimeout(timer);
+        resolve(undefined);
+        return undefined as never;
+      }
+      const subscription = onDidChangeShellIntegration(event => {
         if (event.terminal === terminal) {
           clearTimeout(timer);
           subscription.dispose();
@@ -719,26 +735,38 @@ export class ImdeRunner implements vscode.Disposable {
 
   private executeTerminalSetupCommand(
     terminal: vscode.Terminal,
-    shellIntegration: vscode.TerminalShellIntegration,
+    shellIntegration: TerminalShellIntegrationLike,
     commandLine: string,
   ): Promise<void> {
     return new Promise(resolve => {
-      let execution: vscode.TerminalShellExecution | undefined;
+      let execution: TerminalShellExecutionLike | undefined;
       let settled = false;
+      let subscription: vscode.Disposable | undefined;
       const finish = () => {
         if (settled) { return; }
         settled = true;
         clearTimeout(timer);
-        subscription.dispose();
+        subscription?.dispose();
         resolve();
       };
-      const subscription = vscode.window.onDidEndTerminalShellExecution(event => {
-        if (event.terminal === terminal && event.execution === execution) {
-          finish();
-        }
-      });
       const timer = setTimeout(finish, 10000);
+      const onDidEndShellExecution = (vscode.window as typeof vscode.window & {
+        onDidEndTerminalShellExecution?: (listener: (event: {
+          terminal: vscode.Terminal;
+          execution: TerminalShellExecutionLike;
+        }) => void) => vscode.Disposable;
+      }).onDidEndTerminalShellExecution;
+      if (typeof onDidEndShellExecution === "function") {
+        subscription = onDidEndShellExecution(event => {
+          if (event.terminal === terminal && event.execution === execution) {
+            finish();
+          }
+        });
+      }
       execution = shellIntegration.executeCommand(commandLine);
+      if (!subscription) {
+        setTimeout(finish, 500);
+      }
     });
   }
 
