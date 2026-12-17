@@ -30,19 +30,24 @@
 
 IMDE integrates the SDK's `tools/imde/imde.py` command-line interface into
 VS Code. For Ingenic MCU SDK workspaces containing `imde.json`, it brings
-environment checks, configuration, builds, Pinmux, Kconfig, artifact browsing,
-and memory-map analysis into one workspace.
+environment checks, configuration, firmware builds, Pinmux, graphical Kconfig
+configuration, artifact browsing, and memory-map analysis into one workspace.
+
+The extension follows the active VS Code language. It currently supports
+Simplified Chinese, Traditional Chinese, English, German, Spanish, French,
+Japanese, Korean, Swedish, and Turkish.
 
 ## Why IMDE
 
 | Development area | What IMDE provides |
 | --- | --- |
-| Environment setup | `IMDE: Run Doctor` checks Python, CMake, Ninja, and toolchain status. |
-| Build configuration | Select defconfigs, then configure, build, clean, or full-clean. |
-| Visual configuration | Edit Kconfig through GUI Config while preserving dependency and visibility rules. |
+| Environment setup | `IMDE: Run Environment Check` checks Python, CMake, Ninja, and toolchain status. |
+| Build configuration | Select a configuration, then configure the build, compile firmware, clean, or full-clean. |
+| Visual configuration | Edit Kconfig through Graphical Configuration while preserving dependency and visibility rules. |
 | Board development | Discover chips and BSPs, configure Pinmux, and generate board source files. |
 | Result analysis | Browse build artifacts and inspect ROM, RAM, modules, and source links in Memory Map. |
 | Code completion | Update C/C++ IntelliSense from `compile_commands.json`. |
+| Localization | Manifest, commands, prompts, views, and the getting-started walkthrough follow the VS Code language. |
 
 ## Quick Start
 
@@ -55,18 +60,24 @@ and memory-map analysis into one workspace.
 
 ### 2. Open an SDK project
 
-Open the SDK project folder containing `imde.json`, then run:
+Open the SDK project folder containing `imde.json`. You can also open a parent
+folder: IMDE discovers the project by markers such as `imde.json` or
+`tools/imde/imde.py` in the workspace folder, its ancestors, and up to three
+levels of child directories. The folder does not need to be named `proj`. Set
+`imde.projectDir` when you want to specify the project explicitly.
+
+Then run:
 
 ```text
-IMDE: Run Doctor
+IMDE: Run Environment Check
 ```
 
-When Doctor succeeds, start with:
+When the environment check succeeds, start with:
 
 ```text
-IMDE: Select Defconfig
-IMDE: Configure
-IMDE: Build
+IMDE: Select Configuration
+IMDE: Configure Build
+IMDE: Compile Firmware
 ```
 
 ## Workflow
@@ -74,9 +85,9 @@ IMDE: Build
 ```mermaid
 flowchart LR
     A["SDK workspace imde.json"] --> B["IMDE VS Code extension"]
-    B --> C["Environment checks Doctor"]
-    B --> D["Configuration and builds Defconfig / Configure / Build"]
-    B --> E["Visual tools GUI Config / Pinmux"]
+    B --> C["Environment check"]
+    B --> D["Select Configuration / Configure Build / Compile Firmware"]
+    B --> E["Graphical Configuration / Pinmux"]
     D --> F["Build artifacts"]
     F --> G["Artifacts / Memory Map"]
     D --> H["compile_commands.json"]
@@ -87,28 +98,42 @@ flowchart LR
 
 | Command | Purpose |
 | --- | --- |
-| `IMDE: Run Doctor` | Check the SDK project and host development environment. |
-| `IMDE: Select Defconfig` | Select and write the project defconfig. |
-| `IMDE: Configure` | Create or update the build directory. |
-| `IMDE: Build` | Build the current SDK project. |
-| `IMDE: GUI Config` | Open the visual Kconfig configuration interface. |
+| `IMDE: Run Environment Check` | Check the SDK project and host development environment. |
+| `IMDE: Select Configuration` | Select and write the project configuration. |
+| `IMDE: Configure Build` | Create or update the build directory. |
+| `IMDE: Compile Firmware` | Build the current SDK project. |
+| `IMDE: Full Clean` | Remove build outputs and generated configuration outputs. |
+| `IMDE: Graphical Configuration` | Open the Kconfig graphical configuration interface. |
 | `IMDE: Pinmux` | Open the chip and BSP Pinmux configuration tool. |
-| `IMDE: View Map` | Open an interactive Memory Map for a build artifact. |
-| `IMDE: Setup IntelliSense` | Generate C/C++ IntelliSense settings from the compilation database. |
+| `IMDE: View Memory Map` | Open an interactive Memory Map for a build artifact. |
+| `IMDE: Configure IntelliSense` | Generate C/C++ IntelliSense settings from the compilation database. |
+| `IMDE: Open Getting Started` | Reopen the IMDE getting-started walkthrough at any time. |
 
 <details>
 <summary><strong>Common settings</strong></summary>
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `imde.projectDir` | Empty | Set the SDK project path when it is not the workspace root. |
+| `imde.projectDir` | Empty | Override the SDK project path; when empty, IMDE discovers it by project markers. |
 | `imde.terminalName` | `IMDE` | Name shown for the integrated terminal. |
 | `imde.captureTimeoutMs` | `15000` | Timeout in milliseconds for short JSON commands used by views. |
 | `imde.commandTimeoutMs` | `0` | Timeout for non-interactive commands; `0` disables the limit. |
 | `imde.showOutputOnError` | `true` | Reveal the IMDE terminal when a managed command fails. |
-| `imde.guiConfig.autoHeaderPath` | Empty | Optional path for a C header generated by GUI Config. |
+| `imde.guiConfig.autoHeaderPath` | Empty | Optional path for a C header generated by Graphical Configuration. |
+| `imde.statusBar.items` | See below | Controls which bottom status-bar buttons are shown and in what order. Values: `environment`, `configure`, `selectDefconfig`, `pinmux`, `guiConfig`, `build`, `clean`, `fullClean`, `viewMap`. |
 
 </details>
+
+The default status-bar order is `environment`, `selectDefconfig`, `pinmux`,
+`guiConfig`, `build`, `fullClean`, `viewMap`. Changes take effect immediately
+without reloading VS Code.
+
+In the interface, `doctor` means environment check, `configure` means configure
+the build, `build` means compile firmware, `full clean` means full clean,
+`pinmux` means pin configuration, and `map` means memory map. Environment
+check items use “Ready / Not Ready” states. These terms are localized with
+their corresponding technical terms in each language rather than forced into
+English.
 
 ## Development
 
@@ -117,8 +142,8 @@ npm ci
 npm run verify
 ```
 
-`verify` runs strict type checks, webpack builds, automated tests, and VSIX
-content validation in sequence.
+`verify` runs strict type checks, localization checks, webpack builds,
+automated tests, and VSIX content validation in sequence.
 
 | Document | Contents |
 | --- | --- |
