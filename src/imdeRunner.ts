@@ -6,6 +6,11 @@ import * as os from "os";
 import { StringDecoder } from "string_decoder";
 import { t } from "./i18n";
 import { discoverImdeProjectRoot } from "./projectDiscovery";
+import {
+  buildPowerShellTerminalScript,
+  encodePowerShellScript,
+  TerminalLogDecoder,
+} from "./terminalEncoding";
 
 type TerminalShellIntegrationLike = {
   executeCommand(commandLine: string): TerminalShellExecutionLike;
@@ -600,9 +605,11 @@ export class ImdeRunner implements vscode.Disposable {
         cwd: proj,
         env: {
           ...loginEnv,
-          PYTHONIOENCODING: process.env.PYTHONIOENCODING || "utf-8",
+          PYTHONIOENCODING: "utf-8",
         },
       });
+      const stdoutDecoder = new StringDecoder("utf8");
+      const stderrDecoder = new StringDecoder("utf8");
       let cancelSubscription: vscode.Disposable | undefined;
       const finish = (result: ImdeCommandResult) => {
         if (settled) { return; }
@@ -622,7 +629,7 @@ export class ImdeRunner implements vscode.Disposable {
       });
 
       proc.stdout!.on("data", (d: Buffer) => {
-        const text = d.toString();
+        const text = stdoutDecoder.write(d);
         stdout += text;
         if (opts.streamOutput) { this.output.append(text); }
         parseProgress(text);
@@ -636,7 +643,7 @@ export class ImdeRunner implements vscode.Disposable {
       };
 
       proc.stderr!.on("data", (d: Buffer) => {
-        const text = d.toString();
+        const text = stderrDecoder.write(d);
         stderr += text;
         if (opts.streamOutput) { this.output.append(text); }
         parseProgress(text);
@@ -646,6 +653,18 @@ export class ImdeRunner implements vscode.Disposable {
         finish({ code: null, stdout, stderr: stderr + err.message, timedOut, cancelled, commandLine });
       });
       proc.on("close", (code) => {
+        const stdoutTail = stdoutDecoder.end();
+        if (stdoutTail) {
+          stdout += stdoutTail;
+          if (opts.streamOutput) { this.output.append(stdoutTail); }
+          parseProgress(stdoutTail);
+        }
+        const stderrTail = stderrDecoder.end();
+        if (stderrTail) {
+          stderr += stderrTail;
+          if (opts.streamOutput) { this.output.append(stderrTail); }
+          parseProgress(stderrTail);
+        }
         if (opts.streamOutput) {
           this.output.appendLine("");
           this.output.appendLine(timedOut ? `Timed out: ${commandLine}` : `Exit code: ${code ?? "unknown"}`);
@@ -800,14 +819,14 @@ export class ImdeRunner implements vscode.Disposable {
       let missingExitSince = 0;
       let exitSeenSince = 0;
       let settled = false;
-      const decoder = new StringDecoder("utf8");
+      const logDecoder = new TerminalLogDecoder();
 
       const consumeLog = (flush = false) => {
         if (!fs.existsSync(logFile)) { return; }
         const size = fs.statSync(logFile).size;
         if (size <= logOffset) {
           if (flush) {
-            const tail = decoder.end();
+            const tail = logDecoder.end();
             if (tail) {
               stdout += tail;
               this.parseProgress(tail, opts.onProgress);
@@ -822,7 +841,8 @@ export class ImdeRunner implements vscode.Disposable {
             const bytesRead = fs.readSync(fd, buffer, 0, buffer.length, logOffset);
             if (bytesRead <= 0) { break; }
             logOffset += bytesRead;
-            const clean = this.stripTerminalControl(decoder.write(buffer.subarray(0, bytesRead)));
+            const decoded = logDecoder.write(buffer.subarray(0, bytesRead));
+            const clean = this.stripTerminalControl(decoded);
             if (!clean) { continue; }
             stdout += clean;
             this.parseProgress(clean, opts.onProgress);
@@ -930,19 +950,16 @@ export class ImdeRunner implements vscode.Disposable {
     if (process.platform === "win32" && !this.isUnixLikeShell(shell)) {
       const scriptPath = path.join(path.dirname(logFile), "run-imde.ps1");
       const psShell = shell.includes("powershell") || shell.includes("pwsh") ? shell : "powershell";
-      const content = [
-        "$ErrorActionPreference = 'Continue'",
-        `Write-Host ${this.quoteTerminalArg(`[IMDE] > ${commandLine}`, psShell)}`,
-        `Set-Location -LiteralPath ${this.quoteTerminalArg(cwd, psShell)}`,
-        `[System.IO.File]::WriteAllText(${this.quoteTerminalArg(pidFile, psShell)}, [string]$PID)`,
-        `[System.IO.File]::WriteAllText(${this.quoteTerminalArg(logFile, psShell)}, '')`,
-        "if (-not $env:PYTHONIOENCODING) { $env:PYTHONIOENCODING = 'utf-8' }",
-        `${visibleCommand} 2>&1 | Tee-Object -FilePath ${this.quoteTerminalArg(logFile, psShell)}`,
-        "$__imde_code = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } elseif ($?) { 0 } else { 1 }",
-        `Set-Content -LiteralPath ${this.quoteTerminalArg(exitFile, psShell)} -Value $__imde_code -Encoding ascii`,
-        "",
-      ].join("\n");
-      fs.writeFileSync(scriptPath, content, "utf8");
+      const content = buildPowerShellTerminalScript({
+        visibleCommand,
+        cwd,
+        logFile,
+        exitFile,
+        pidFile,
+        commandLine,
+        quote: (token) => this.quoteTerminalArg(token, psShell),
+      });
+      fs.writeFileSync(scriptPath, encodePowerShellScript(content));
 
       if (shell.includes("cmd")) {
         return { commandLine: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${scriptPath.replace(/"/g, '""')}"` };
