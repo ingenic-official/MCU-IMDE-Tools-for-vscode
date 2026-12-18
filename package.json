@@ -392,7 +392,7 @@
     "watch": "webpack --mode development --watch",
     "verify": "npm run typecheck && npm run l10n:verify && npm run check && npm test && npm run package:dry",
     "l10n:verify": "node scripts/verify-l10n.js",
-    "test": "npm run test:parser && npm run test:kconfig && npm run test:diag && npm run test:intellisense && npm run test:pinmux && npm run test:board-pinmux && npm run test:statusbar && npm run test:discovery && npm run test:terminal-encoding",
+    "test": "npm run test:parser && npm run test:kconfig && npm run test:diag && npm run test:intellisense && npm run test:pinmux && npm run test:board-pinmux && npm run test:statusbar && npm run test:discovery && npm run test:terminal-encoding && npm run test:windows-spawn",
     "test:parser": "npx ts-node --project test/tsconfig.json test/parser.test.ts",
     "test:kconfig": "npx ts-node --project test/tsconfig.json test/kconfig.test.ts",
     "test:diag": "npx ts-node --project test/tsconfig.json test/diagnostics.test.ts",
@@ -402,6 +402,7 @@
     "test:statusbar": "npx ts-node --project test/tsconfig.json test/statusBarConfig.test.ts",
     "test:discovery": "npx ts-node --project test/tsconfig.json test/projectDiscovery.test.ts",
     "test:terminal-encoding": "npx ts-node --project test/tsconfig.json test/terminalEncoding.test.ts",
+    "test:windows-spawn": "npx ts-node --project test/tsconfig.json test/windowsSpawn.test.ts",
     "package": "vsce package",
     "package:dry": "vsce ls",
     "publish": "vsce publish"

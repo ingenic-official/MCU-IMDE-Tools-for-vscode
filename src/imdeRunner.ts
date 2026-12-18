@@ -11,6 +11,7 @@ import {
   encodePowerShellScript,
   TerminalLogDecoder,
 } from "./terminalEncoding";
+import { resolveSpawnCommand, SpawnCommand } from "./windowsSpawn";
 
 type TerminalShellIntegrationLike = {
   executeCommand(commandLine: string): TerminalShellExecutionLike;
@@ -264,16 +265,17 @@ export class ImdeRunner implements vscode.Disposable {
     return manifests.flatMap(manifest => ["--extension", manifest]);
   }
 
-  private spawnImdeBin(bin: string, args: string[]): { exe: string; args: string[] } {
+  private spawnImdeBin(bin: string, args: string[]): SpawnCommand {
+    const resolved = resolveSpawnCommand(bin, args);
     if (process.platform === "win32") {
-      return { exe: bin, args };
+      return resolved;
     }
     try {
       if ((fs.statSync(bin).mode & 0o111) === 0) {
         return { exe: fs.existsSync("/bin/bash") ? "/bin/bash" : "bash", args: [bin, ...args] };
       }
     } catch { /* fall through */ }
-    return { exe: bin, args };
+    return resolved;
   }
 
   private getSharedTerminal(proj: string): { terminal: vscode.Terminal; created: boolean } {
@@ -547,18 +549,29 @@ export class ImdeRunner implements vscode.Disposable {
     const effectiveArgs = objectCommands.has(cmd) ? [...args, object] : args;
     const extensionArgs = this.extensionArgs(proj);
 
+    const imdeArgs = [
+      "--project-dir", proj,
+      ...extensionArgs,
+      ...(opts.json ? ["--json"] : []),
+      cmd,
+      ...effectiveArgs,
+    ];
     let spawnArgs: string[];
     let spawnExe: string;
+    let windowsVerbatimArguments = false;
+    let terminalTokens: string[];
     if (imdeBin) {
-      const s = this.spawnImdeBin(imdeBin, [
-        "--project-dir", proj,
-        ...extensionArgs,
-        ...(opts.json ? ["--json"] : []),
-        cmd,
-        ...effectiveArgs,
-      ]);
+      const s = this.spawnImdeBin(imdeBin, imdeArgs);
       spawnExe = s.exe;
       spawnArgs = s.args;
+      windowsVerbatimArguments = Boolean(s.windowsVerbatimArguments);
+      // The shared terminal is driven by PowerShell/cmd directly, so it can
+      // invoke imde.cmd without Node's direct-spawn restriction. Keep the
+      // visible command as the original launcher rather than exposing the
+      // cmd.exe /d /s /c wrapper.
+      terminalTokens = process.platform === "win32"
+        ? [imdeBin, ...imdeArgs]
+        : [spawnExe, ...spawnArgs];
     } else {
       const py = this.python();
       const imde = this.imdePy();
@@ -572,10 +585,11 @@ export class ImdeRunner implements vscode.Disposable {
         return Promise.resolve({ code: null, stdout: "", stderr: message, timedOut: false, commandLine: "" });
       }
       spawnExe = py;
-      spawnArgs = [imde, "--project-dir", proj, ...extensionArgs, ...(opts.json ? ["--json"] : []), cmd, ...effectiveArgs];
+      spawnArgs = [imde, ...imdeArgs];
+      terminalTokens = [spawnExe, ...spawnArgs];
     }
 
-    const commandLine = this.formatForLog([spawnExe, ...spawnArgs]);
+    const commandLine = this.formatForLog(terminalTokens);
 
     if (opts.streamOutput) {
       if (opts.displayTarget === "output") {
@@ -584,7 +598,7 @@ export class ImdeRunner implements vscode.Disposable {
     }
 
     if (opts.streamOutput && opts.displayTarget === "terminal") {
-      return this.executeInSharedTerminal([spawnExe, ...spawnArgs], {
+      return this.executeInSharedTerminal(terminalTokens, {
         cwd: proj,
         commandLine,
         timeoutMs: opts.timeoutMs,
@@ -603,6 +617,7 @@ export class ImdeRunner implements vscode.Disposable {
       const loginEnv = ImdeRunner.resolveLoginEnv();
       const proc = cp.spawn(spawnExe, spawnArgs, {
         cwd: proj,
+        windowsVerbatimArguments,
         env: {
           ...loginEnv,
           PYTHONIOENCODING: "utf-8",
